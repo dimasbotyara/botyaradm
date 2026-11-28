@@ -5,7 +5,24 @@ settings.py — Хранение и загрузка настроек botyaradm 
 import json
 from typing import Any
 
-from config import BOTYARADM_DIR, DEFAULT_THEME, SETTINGS_FILE, USERNAME
+from config import (
+    AUTO_SELECT_TIMEOUT,
+    BOTYARADM_DIR,
+    CLEAR_TERMINAL,
+    DEFAULT_THEME,
+    POINTER_STYLE,
+    SETTINGS_FILE,
+    SHOW_ASCII_LOGO,
+    SHOW_BORDERS,
+    SHOW_GREETING,
+    SHOW_HINTS,
+    SHOW_LAST_MARKER,
+    SHOW_SECONDS,
+    SHOW_SESSION_TYPE,
+    SHOW_STATUS_BAR,
+    TIME_FORMAT,
+    USERNAME,
+)
 
 
 def default_settings() -> dict[str, Any]:
@@ -16,7 +33,72 @@ def default_settings() -> dict[str, Any]:
         "default_user": USERNAME,
         "require_password": False,
         "theme": DEFAULT_THEME,
+        # ─── Отображение и интерфейс ───────────────────
+        "time_format": TIME_FORMAT,              # "24h" | "12h"
+        "show_seconds": SHOW_SECONDS,            # Показывать секунды в часах
+        "show_borders": SHOW_BORDERS,            # Показывать обводку (рамки) у всех меню
+        "pointer_style": POINTER_STYLE,          # Указатель выбранного пункта (>>, >, ->, ...)
+        "show_ascii_logo": SHOW_ASCII_LOGO,      # Показывать ASCII-логотип
+        "show_status_bar": SHOW_STATUS_BAR,      # Показывать строку статуса
+        "show_greeting": SHOW_GREETING,          # Показывать приветствие
+        "show_session_type": SHOW_SESSION_TYPE,  # Показывать теги [X11]/[Wayland]/[TTY]
+        "show_last_marker": SHOW_LAST_MARKER,    # Показывать маркер *last
+        "show_hints": SHOW_HINTS,                # Показывать подсказки клавиш внизу
+        # ─── Поведение и сессии ────────────────────────
+        "auto_select_timeout": AUTO_SELECT_TIMEOUT,  # Таймаут автозапуска (0 = выкл)
+        "clear_terminal": CLEAR_TERMINAL,        # Очищать терминал до и после работы
+        "hidden_sessions": [],                   # Список exec_cmd скрытых DE/WM
     }
+
+
+def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """Приводит загруженные настройки к корректным типам и допустимым значениям."""
+    defaults = default_settings()
+    merged = dict(defaults)
+    for key in defaults:
+        if key in data:
+            merged[key] = data[key]
+
+    if merged.get("time_format") not in ("24h", "12h"):
+        merged["time_format"] = TIME_FORMAT
+
+    pointer = merged.get("pointer_style")
+    if not isinstance(pointer, str) or not pointer.strip() or len(pointer) > 4:
+        merged["pointer_style"] = POINTER_STYLE
+
+    try:
+        timeout = int(merged.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
+        if timeout < 0 or timeout > 300:
+            timeout = AUTO_SELECT_TIMEOUT
+        merged["auto_select_timeout"] = timeout
+    except (TypeError, ValueError):
+        merged["auto_select_timeout"] = AUTO_SELECT_TIMEOUT
+
+    hidden = merged.get("hidden_sessions")
+    if not isinstance(hidden, list):
+        merged["hidden_sessions"] = []
+    else:
+        merged["hidden_sessions"] = [
+            str(item) for item in hidden if isinstance(item, str) and item.strip()
+        ]
+
+    for bool_key in (
+        "setup_completed",
+        "ask_user_always",
+        "require_password",
+        "show_seconds",
+        "show_borders",
+        "show_ascii_logo",
+        "show_status_bar",
+        "show_greeting",
+        "show_session_type",
+        "show_last_marker",
+        "show_hints",
+        "clear_terminal",
+    ):
+        merged[bool_key] = bool(merged[bool_key])
+
+    return merged
 
 
 def settings_exists() -> bool:
@@ -41,11 +123,7 @@ def load_settings() -> dict[str, Any]:
     except (OSError, json.JSONDecodeError, ValueError):
         return defaults
 
-    merged = dict(defaults)
-    for key in defaults:
-        if key in data:
-            merged[key] = data[key]
-    return merged
+    return _normalize_settings(data)
 
 
 def is_setup_completed() -> bool:
@@ -58,8 +136,7 @@ def is_setup_completed() -> bool:
 def save_settings(data: dict[str, Any]) -> None:
     """Атомарно сохраняет настройки в settings.json."""
     BOTYARADM_DIR.mkdir(parents=True, exist_ok=True)
-    payload = default_settings()
-    payload.update(data)
+    payload = _normalize_settings(data)
 
     tmp_path = SETTINGS_FILE.with_suffix(".tmp")
     try:

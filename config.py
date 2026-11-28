@@ -76,8 +76,33 @@ KNOWN_SESSIONS = {
 SHOW_ASCII_LOGO   = True               # Показывать ASCII-логотип в шапке
 SHOW_SESSION_TYPE = True               # Показывать теги [X11] / [Wayland] / [TTY]
 SHOW_STATUS_BAR   = True               # Показывать строку статуса (время, юзер, сессии)
+SHOW_BORDERS      = True               # Показывать обводку (рамки) у всех меню
+SHOW_GREETING     = True               # Показывать приветствие в главном меню
+SHOW_SECONDS      = True               # Показывать секунды в часах
+SHOW_HINTS        = True               # Показывать подсказки клавиш внизу
+SHOW_LAST_MARKER  = True               # Показывать маркер *last у последней сессии
+TIME_FORMAT       = "24h"              # Формат времени: "24h" или "12h"
+POINTER_STYLE     = ">>"               # Указатель выбранного пункта
 CLEAR_TERMINAL    = True               # Очищать терминал до и после работы botyaradm
 DEFAULT_THEME     = "botyaradm_classic" # Тема по умолчанию до прохождения мастера
+
+# Доступные варианты указателя: (символ, описание)
+POINTER_STYLES: list[tuple[str, str]] = [
+    (">>", "Классический двойной (>>) "),
+    (">",  "Одинарный (>)"),
+    ("->", "Стрелка ASCII (->)"),
+    ("=>", "Двойная стрелка (=>)"),
+    ("*",  "Звёздочка (*)"),
+    ("::", "Двоеточие (::)"),
+    ("#",  "Решётка (#)"),
+    ("»",  "Двойная стрелка Unicode (»)"),
+    ("▸",  "Треугольник Unicode (▸)"),
+    ("➜",  "Жирная стрелка Unicode (➜)"),
+    ("•",  "Точка Unicode (•)"),
+]
+
+# Варианты таймаута автозапуска (в секундах; 0 — выключен)
+AUTO_SELECT_TIMEOUT_OPTIONS: list[int] = [0, 3, 5, 10, 15, 30]
 
 # ─── Цвета (имена цветов curses) ──────────────────────
 # Доступны: black, red, green, yellow, blue, magenta, cyan, white, default

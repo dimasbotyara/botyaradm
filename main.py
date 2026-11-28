@@ -58,21 +58,23 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     # ─── Очистка экрана перед запуском ───
-    if CLEAR_TERMINAL:
+    user_settings = load_settings()
+    clear_term = bool(user_settings.get("clear_terminal", CLEAR_TERMINAL))
+    if clear_term:
         clear_terminal()
 
     try:
         users = get_system_users()
-        user_settings = load_settings()
 
         # ─── Шаг 1: Setup Wizard при первом запуске или --setup ───
         if force_wizard or not is_setup_completed():
             configured = run_setup_wizard(users, user_settings)
             if configured is None:
-                if CLEAR_TERMINAL:
+                if clear_term:
                     clear_terminal()
                 return
             user_settings = configured
+            clear_term = bool(user_settings.get("clear_terminal", CLEAR_TERMINAL))
 
         theme_id = str(user_settings.get("theme", DEFAULT_THEME))
         ask_user_always = bool(user_settings.get("ask_user_always", False))
@@ -86,9 +88,10 @@ def main(argv: list[str] | None = None) -> None:
                 users=users,
                 theme_id=theme_id,
                 default_user=str(user_settings.get("default_user", users[0])),
+                user_settings=user_settings,
             )
             if chosen_user is None:
-                if CLEAR_TERMINAL:
+                if clear_term:
                     clear_terminal()
                 return
             selected_user = chosen_user
@@ -102,16 +105,17 @@ def main(argv: list[str] | None = None) -> None:
                 username=selected_user,
                 theme_id=theme_id,
                 verify_fn=verify_password,
+                user_settings=user_settings,
             )
             if not authenticated:
-                if CLEAR_TERMINAL:
+                if clear_term:
                     clear_terminal()
                 return
 
         # ─── Шаг 4: Обнаружение DE/WM ───
-        sessions = detect_sessions()
-        if not sessions:
-            if CLEAR_TERMINAL:
+        all_sessions = detect_sessions()
+        if not all_sessions:
+            if clear_term:
                 clear_terminal()
             print("[botyaradm] Не найдено ни одной DE/WM!", file=sys.stderr)
             print("[botyaradm] Возвращаю управление в TTY.", file=sys.stderr)
@@ -119,7 +123,7 @@ def main(argv: list[str] | None = None) -> None:
 
         tty_entry = None
         sortable = []
-        for session in sessions:
+        for session in all_sessions:
             _name, exec_cmd = session
             if exec_cmd == TTY_OPTION_EXEC:
                 tty_entry = session
@@ -131,24 +135,44 @@ def main(argv: list[str] | None = None) -> None:
         except Exception:
             pass
 
-        sessions = sortable + [tty_entry] if tty_entry is not None else sortable
+        all_sessions = sortable + [tty_entry] if tty_entry is not None else sortable
 
         try:
             last_used_exec = get_last_used()
         except Exception:
             last_used_exec = None
 
+        def _filter_sessions(
+            raw_sessions: list[tuple[str, str]],
+            settings_dict: dict,
+        ) -> list[tuple[str, str]]:
+            hidden = set(settings_dict.get("hidden_sessions", []))
+            if not hidden:
+                return raw_sessions
+            filtered = [
+                (name, cmd)
+                for name, cmd in raw_sessions
+                if cmd not in hidden
+            ]
+            if filtered:
+                return filtered
+            # Если скрыты все пункты (или DE/WM не осталось) — оставляем TTY
+            tty_only = [s for s in raw_sessions if s[1] == TTY_OPTION_EXEC]
+            return tty_only if tty_only else raw_sessions
+
         # ─── Шаг 5: Главное меню (с возможностью открыть [w] Настройки) ───
         while True:
+            visible_sessions = _filter_sessions(all_sessions, user_settings)
             result = show_menu(
-                sessions=sessions,
+                sessions=visible_sessions,
                 last_used_exec=last_used_exec,
                 username=selected_user,
                 theme_id=theme_id,
+                user_settings=user_settings,
             )
 
             if result is None:
-                if CLEAR_TERMINAL:
+                if clear_term:
                     clear_terminal()
                 return
 
@@ -157,10 +181,13 @@ def main(argv: list[str] | None = None) -> None:
             if exec_cmd == SETTINGS_OPTION_EXEC:
                 # [w] — полноценное меню настроек (не мастер настройки).
                 # Изменения уже сохранены в settings.json внутри меню.
-                # Пользователь по умолчанию применится при следующем запуске;
-                # текущая сессия остаётся под выбранным при старте пользователем.
-                user_settings = run_settings_menu(users, user_settings)
+                user_settings = run_settings_menu(
+                    users=users,
+                    current_settings=user_settings,
+                    available_sessions=all_sessions,
+                )
                 theme_id = str(user_settings.get("theme", DEFAULT_THEME))
+                clear_term = bool(user_settings.get("clear_terminal", CLEAR_TERMINAL))
                 continue
 
             break
@@ -169,7 +196,7 @@ def main(argv: list[str] | None = None) -> None:
         launch(exec_cmd, display_name, username=selected_user)
 
         # Если launch() вернулся (TTY option) — экран уже очищен
-        if CLEAR_TERMINAL:
+        if clear_term:
             clear_terminal()
 
     except KeyboardInterrupt:
