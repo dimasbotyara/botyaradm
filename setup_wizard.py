@@ -14,7 +14,13 @@ from typing import Any
 
 from settings import default_settings, save_settings
 from themes import THEME_ORDER, THEMES, get_theme, init_theme_colors, reset_tty_palette
-from tui_utils import decode_escape_sequence, safe_addstr, truncate
+from tui_utils import (
+    decode_escape_sequence,
+    format_heading_pointer,
+    format_pointer,
+    safe_addstr,
+    truncate,
+)
 
 
 def _draw_wizard_box(
@@ -28,6 +34,9 @@ def _draw_wizard_box(
     scroll_offset: int,
     preview_theme_id: str | None = None,
     can_go_back: bool = False,
+    show_borders: bool = True,
+    pointer_style: str = ">>",
+    show_hints: bool = True,
 ) -> int:
     """Отрисовывает экран мастера настройки. Возвращает число видимых строк."""
     stdscr.erase()
@@ -45,8 +54,8 @@ def _draw_wizard_box(
     is_theme_step = preview_theme_id is not None
     preview_h = 6 if (is_theme_step and max_y >= 22) else 0
     sub_h = 1 if subtitle else 0
-    header_h = 4  # шапка + заголовок шага
-    footer_h = 2
+    header_h = 4 if show_borders else 2  # шапка + заголовок шага
+    footer_h = (2 if show_borders else 1) if show_hints else 0
     menu_chrome_h = 2
     spacers_h = 2
 
@@ -65,29 +74,32 @@ def _draw_wizard_box(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка мастера ─────────────────────────────
-    top_border = "+" + "=" * inner_w + "+"
-    safe_addstr(stdscr, y, left, top_border, attrs["border"])
-    y += 1
-
     banner_left = " [ botyaradm Setup Wizard ]"
     banner_right = f"[{step_label}] "
     gap_banner = max(1, inner_w - len(banner_left) - len(banner_right))
     banner_mid = (banner_left + (" " * gap_banner) + banner_right)[:inner_w]
-    safe_addstr(stdscr, y, left, "|", attrs["border"])
-    safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
-    y += 1
-
-    safe_addstr(stdscr, y, left, top_border, attrs["border"])
-    y += 1
+    if show_borders:
+        top_border = "+" + "=" * inner_w + "+"
+        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        y += 1
+        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        y += 1
+        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        y += 1
+    else:
+        safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+        y += 1
 
     # ─── 2. Вопрос / подзаголовок ──────────────────────
-    safe_addstr(stdscr, y, left, " > ", attrs["accent"])
+    heading_ptr = format_heading_pointer(pointer_style)
+    safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
     safe_addstr(
         stdscr,
         y,
-        left + 3,
-        truncate(title, box_w - 3),
+        left + len(heading_ptr),
+        truncate(title, box_w - len(heading_ptr)),
         attrs["greeting"],
     )
     y += 1
@@ -106,26 +118,41 @@ def _draw_wizard_box(
 
     # ─── 3. Список вариантов ───────────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-    list_title = (
-        f"+-[ Тема {selected_idx + 1}/{len(items)} ]"
-        if is_theme_step
-        else "+-[ Варианты ]"
-    )
-    fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
-    safe_addstr(
-        stdscr,
-        y,
-        left,
-        (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
-        attrs["border"],
-    )
+    if show_borders:
+        list_title = (
+            f"+-[ Тема {selected_idx + 1}/{len(items)} ]"
+            if is_theme_step
+            else "+-[ Варианты ]"
+        )
+        fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
+            attrs["border"],
+        )
+    else:
+        list_title = (
+            f"  Тема {selected_idx + 1}/{len(items)}"
+            if is_theme_step
+            else "  Варианты"
+        )
+        gap_top = max(1, box_w - len(list_title) - len(top_scroll))
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            (list_title + (" " * gap_top) + top_scroll)[:box_w],
+            attrs["dim"],
+        )
     y += 1
 
     end_idx = min(len(items), scroll_offset + visible_items)
     for i in range(scroll_offset, end_idx):
         label, desc = items[i]
         is_sel = i == selected_idx
-        pointer = " >> " if is_sel else "    "
+        pointer = format_pointer(pointer_style, is_sel)
         key_tag = f"[{i + 1}] " if (not is_theme_step and i < 9) else (
             "[0] " if (not is_theme_step and i == 9) else ""
         )
@@ -138,7 +165,8 @@ def _draw_wizard_box(
         left_part = f"{pointer}{key_tag}{truncate(label, avail_label)}"
         gap = max(1, inner_w - len(left_part) - len(right_desc) - 1)
 
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
         if is_sel:
             row = (left_part + (" " * gap) + right_desc + " ")[:inner_w]
             if len(row) < inner_w:
@@ -162,53 +190,75 @@ def _draw_wizard_box(
                     attrs["dim"],
                 )
             safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
     hidden_below = len(items) - end_idx
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
-    fill_bot = max(0, inner_w - len(bot_scroll))
-    safe_addstr(
-        stdscr,
-        y,
-        left,
-        ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w],
-        attrs["border"],
-    )
+    if show_borders:
+        fill_bot = max(0, inner_w - len(bot_scroll))
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w],
+            attrs["border"],
+        )
+    elif bot_scroll:
+        safe_addstr(
+            stdscr,
+            y,
+            left + max(0, box_w - len(bot_scroll)),
+            bot_scroll,
+            attrs["dim"],
+        )
     y += 1
 
     # ─── 4. Живой предпросмотр темы ────────────────────
     if preview_h > 0 and preview_theme_id is not None:
         theme = get_theme(preview_theme_id)
         y += 1
-        prev_hdr = f"+-[ Предпросмотр: {theme.name} ]"
-        fill_p = max(0, box_w - len(prev_hdr) - 1)
-        safe_addstr(
-            stdscr,
-            y,
-            left,
-            (prev_hdr + ("-" * fill_p) + "+")[:box_w],
-            attrs["border"],
-        )
+        if show_borders:
+            prev_hdr = f"+-[ Предпросмотр: {theme.name} ]"
+            fill_p = max(0, box_w - len(prev_hdr) - 1)
+            safe_addstr(
+                stdscr,
+                y,
+                left,
+                (prev_hdr + ("-" * fill_p) + "+")[:box_w],
+                attrs["border"],
+            )
+        else:
+            safe_addstr(
+                stdscr,
+                y,
+                left,
+                truncate(f"  Предпросмотр: {theme.name}", box_w),
+                attrs["dim"],
+            )
         y += 1
 
         # Строка 1 превью: выбранный пункт
-        p_left1 = " >> [1] Hyprland (Wayland)"
+        p_left1 = f"{format_pointer(pointer_style, True)}[1] Hyprland (Wayland)"
         p_right1 = "*last [Wayland] "
         p_gap1 = max(1, inner_w - len(p_left1) - len(p_right1))
         row1 = (p_left1 + (" " * p_gap1) + p_right1)[:inner_w]
         if len(row1) < inner_w:
             row1 += " " * (inner_w - len(row1))
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
         safe_addstr(stdscr, y, left + 1, row1, attrs["selected"])
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
         # Строка 2 превью: обычный пункт + бейдж
-        p_left2 = "    [2] XFCE"
+        p_left2 = f"{format_pointer(pointer_style, False)}[2] XFCE"
         p_right2 = "[X11] "
         p_gap2 = max(1, inner_w - len(p_left2) - len(p_right2))
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
         safe_addstr(stdscr, y, left + 1, p_left2, attrs["unselected"])
         safe_addstr(
             stdscr,
@@ -225,12 +275,14 @@ def _draw_wizard_box(
             attrs["tag_x11"],
         )
         safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
         # Строка 3 превью: таймер
         p_timer = " [!] Автозапуск через 4 сек... [########..]"
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
         safe_addstr(
             stdscr,
             y,
@@ -238,32 +290,35 @@ def _draw_wizard_box(
             truncate(p_timer, inner_w).ljust(inner_w),
             attrs["countdown"],
         )
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
-        safe_addstr(stdscr, y, left, "+" + ("-" * inner_w) + "+", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "+" + ("-" * inner_w) + "+", attrs["border"])
         y += 1
     else:
         y += 1
 
     # ─── 5. Подвал с подсказками ───────────────────────
-    if y < max_y - 1:
-        safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
-        y += 1
-    if y < max_y:
-        back_hint = "  [b] Назад" if can_go_back else ""
-        if is_theme_step:
-            quick_hint = "  [PgUp/PgDn] Стр."
-            quick_hint_short = "  [PgUp/PgDn]"
-        else:
-            quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
-            quick_hint_short = "  [1-9] Быстро"
-        hints = f" [Up/Down,j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
-        if len(hints) > box_w:
-            hints = f" [Up/Down] Выбор{quick_hint_short}  [Enter] Далее{back_hint}  [Esc] Выход"
-        if len(hints) > box_w:
-            hints = f" [Up/Down] Выбор  [Enter] Далее{back_hint}  [Esc] Выход"
-        safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+    if show_hints:
+        if show_borders and y < max_y - 1:
+            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            y += 1
+        if y < max_y:
+            back_hint = "  [b] Назад" if can_go_back else ""
+            if is_theme_step:
+                quick_hint = "  [PgUp/PgDn] Стр."
+                quick_hint_short = "  [PgUp/PgDn]"
+            else:
+                quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
+                quick_hint_short = "  [1-9] Быстро"
+            hints = f" [Up/Down,j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+            if len(hints) > box_w:
+                hints = f" [Up/Down] Выбор{quick_hint_short}  [Enter] Далее{back_hint}  [Esc] Выход"
+            if len(hints) > box_w:
+                hints = f" [Up/Down] Выбор  [Enter] Далее{back_hint}  [Esc] Выход"
+            safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
     return visible_items
@@ -279,6 +334,9 @@ def _prompt_step(
     initial_idx: int = 0,
     is_theme_step: bool = False,
     can_go_back: bool = False,
+    show_borders: bool = True,
+    pointer_style: str = ">>",
+    show_hints: bool = True,
 ) -> tuple[str, int]:
     """
     Универсальный экран выбора в мастере.
@@ -309,6 +367,9 @@ def _prompt_step(
             scroll_offset=scroll_offset,
             preview_theme_id=preview_id,
             can_go_back=can_go_back,
+            show_borders=show_borders,
+            pointer_style=pointer_style,
+            show_hints=show_hints,
         )
 
         if selected_idx < scroll_offset:

@@ -4,6 +4,7 @@ tui_utils.py — Общие утилиты для TUI и управления т
 
 import curses
 import sys
+from datetime import datetime
 
 ASCII_LOGO = [
     r"  ____        _                          ____  __  __ ",
@@ -122,3 +123,35 @@ def plural_ru(n: int, one: str, few: str, many: str) -> str:
     if 2 <= mod10 <= 4 and not 12 <= mod100 <= 14:
         return few
     return many
+
+
+def format_pointer(pointer_style: str, selected: bool) -> str:
+    """
+    Возвращает отформатированный указатель для строки списка фиксированной ширины.
+    Для невыбранной строки возвращает пробелы ровно той же ширины.
+    """
+    symbol = (pointer_style or ">>").strip() or ">>"
+    width = max(2, len(symbol))
+    if selected:
+        return f" {symbol.rjust(width)} "
+    return " " * (width + 2)
+
+
+def format_heading_pointer(pointer_style: str) -> str:
+    """Возвращает указатель для заголовков экранов."""
+    symbol = (pointer_style or ">>").strip() or ">>"
+    # Для классического ">>" в заголовках традиционно используется одиночный ">"
+    if symbol == ">>":
+        return " > "
+    return f" {symbol} "
+
+
+def format_clock(time_format: str = "24h", show_seconds: bool = True) -> str:
+    """Форматирует текущее время в 24-часовом или 12-часовом формате."""
+    now = datetime.now()
+    if time_format == "12h":
+        fmt = "%I:%M:%S %p" if show_seconds else "%I:%M %p"
+    else:
+        fmt = "%H:%M:%S" if show_seconds else "%H:%M"
+    return now.strftime(fmt)
+

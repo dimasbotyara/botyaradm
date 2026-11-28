@@ -13,18 +13,24 @@ import math
 import textwrap
 import time
 from collections.abc import Callable
-from datetime import datetime
 from typing import Any
 
 from config import (
     AUTO_SELECT_TIMEOUT,
     DEFAULT_THEME,
+    POINTER_STYLE,
+    SETTINGS_OPTION_EXEC,
     SHOW_ASCII_LOGO,
+    SHOW_BORDERS,
+    SHOW_GREETING,
+    SHOW_HINTS,
+    SHOW_LAST_MARKER,
+    SHOW_SECONDS,
     SHOW_SESSION_TYPE,
     SHOW_STATUS_BAR,
+    TIME_FORMAT,
     TTY_OPTION_EXEC,
     USERNAME,
-    SETTINGS_OPTION_EXEC,
 )
 from detector import get_session_type
 from greetings import get_greeting
@@ -32,6 +38,9 @@ from themes import init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
     decode_escape_sequence,
+    format_clock,
+    format_heading_pointer,
+    format_pointer,
     plural_ru,
     safe_addstr,
     truncate,
@@ -89,35 +98,45 @@ def _draw_logo_or_bar(
     left: int,
     box_w: int,
     show_logo: bool,
+    show_borders: bool = True,
 ) -> int:
     """Рисует ASCII-логотип или компактный заголовок. Возвращает новый y."""
     inner_w = box_w - 2
     if show_logo:
-        border_top = "+" + "=" * inner_w + "+"
-        safe_addstr(stdscr, y, left, border_top, attrs["border"])
-        y += 1
+        if show_borders:
+            border_top = "+" + "=" * inner_w + "+"
+            safe_addstr(stdscr, y, left, border_top, attrs["border"])
+            y += 1
         for logo_line in ASCII_LOGO:
             pad_total = max(0, inner_w - len(logo_line))
             pad_left = pad_total // 2
             pad_right = pad_total - pad_left
             row_text = (" " * pad_left) + logo_line + (" " * pad_right)
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            if show_borders:
+                safe_addstr(stdscr, y, left, "|", attrs["border"])
             safe_addstr(stdscr, y, left + 1, row_text[:inner_w], attrs["accent"])
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            if show_borders:
+                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
             y += 1
-        safe_addstr(stdscr, y, left, border_top, attrs["border"])
-        return y + 1
+        if show_borders:
+            safe_addstr(stdscr, y, left, border_top, attrs["border"])
+            return y + 1
+        return y
 
     title = "[ botyaradm // TTY ]"
-    side = max(1, (box_w - len(title) - 2) // 2)
-    compact_bar = (
-        ("=" * side)
-        + " "
-        + title
-        + " "
-        + ("=" * max(1, box_w - side - len(title) - 2))
-    )
-    safe_addstr(stdscr, y, left, compact_bar[:box_w], attrs["accent"])
+    if show_borders:
+        side = max(1, (box_w - len(title) - 2) // 2)
+        compact_bar = (
+            ("=" * side)
+            + " "
+            + title
+            + " "
+            + ("=" * max(1, box_w - side - len(title) - 2))
+        )
+        safe_addstr(stdscr, y, left, compact_bar[:box_w], attrs["accent"])
+    else:
+        pad = max(0, (box_w - len(title)) // 2)
+        safe_addstr(stdscr, y, left + pad, title[:box_w], attrs["accent"])
     return y + 1
 
 
@@ -147,8 +166,15 @@ def _user_menu_main(
     users: list[str],
     theme_id: str,
     default_user: str | None,
+    user_settings: dict[str, Any] | None = None,
 ) -> str | None:
     """Отображает экран выбора системного пользователя."""
+    cfg = user_settings or {}
+    show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
+    cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+
     try:
         curses.curs_set(0)
     except curses.error:
@@ -180,8 +206,8 @@ def _user_menu_main(
             inner_w = box_w - 2
             left = max(1, (max_x - box_w) // 2)
 
-            show_logo = SHOW_ASCII_LOGO and max_y >= 20 and box_w >= 60
-            logo_h = (len(ASCII_LOGO) + 2) if show_logo else 1
+            show_logo = cfg_show_logo and max_y >= 20 and box_w >= 60
+            logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
             fixed_h = logo_h + 7
             visible_items = min(len(users), max(1, max_y - fixed_h))
             if selected_idx < scroll_offset:
@@ -192,29 +218,41 @@ def _user_menu_main(
             scroll_offset = max(0, min(scroll_offset, max_scroll))
 
             y = max(0, (max_y - (fixed_h + visible_items)) // 2)
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
             y += 1
 
-            safe_addstr(stdscr, y, left, " > ", attrs["accent"])
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
             safe_addstr(
                 stdscr,
                 y,
-                left + 3,
-                truncate("Выбери пользователя для входа:", box_w - 3),
+                left + len(heading_ptr),
+                truncate("Выбери пользователя для входа:", box_w - len(heading_ptr)),
                 attrs["greeting"],
             )
             y += 2
 
             top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-            hdr = "+-[ Пользователи ]"
-            fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
-            safe_addstr(
-                stdscr,
-                y,
-                left,
-                (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
-                attrs["border"],
-            )
+            if show_borders:
+                hdr = "+-[ Пользователи ]"
+                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            else:
+                hdr = "  Пользователи"
+                gap_t = max(1, box_w - len(hdr) - len(top_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + (" " * gap_t) + top_scroll)[:box_w],
+                    attrs["dim"],
+                )
             y += 1
 
             end_idx = min(len(users), scroll_offset + visible_items)
@@ -222,13 +260,14 @@ def _user_menu_main(
                 uname = users[i]
                 is_sel = i == selected_idx
                 shortcut = _shortcut_for_index(i)
-                pointer = " >> " if is_sel else "    "
+                pointer = format_pointer(pointer_style, is_sel)
                 key_label = f"[{shortcut}] " if shortcut != " " else "    "
                 tag = "[USER]"
                 left_part = f"{pointer}{key_label}{truncate(uname, inner_w - 18)}"
                 gap = max(1, inner_w - len(left_part) - len(tag) - 1)
 
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
                 if is_sel:
                     row = (left_part + (" " * gap) + tag + " ")[:inner_w]
                     safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
@@ -249,27 +288,38 @@ def _user_menu_main(
                         attrs["dim"],
                     )
                     safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
                 y += 1
 
             hidden_below = len(users) - end_idx
             bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
-            fill_b = max(0, inner_w - len(bot_scroll))
-            safe_addstr(
-                stdscr,
-                y,
-                left,
-                ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
-                attrs["border"],
-            )
+            if show_borders:
+                fill_b = max(0, inner_w - len(bot_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            elif bot_scroll:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + max(0, box_w - len(bot_scroll)),
+                    bot_scroll,
+                    attrs["dim"],
+                )
             y += 2
 
-            if y < max_y - 1:
-                safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
-                y += 1
-            if y < max_y:
-                hints = " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY"
-                safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+            if show_hints:
+                if show_borders and y < max_y - 1:
+                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    y += 1
+                if y < max_y:
+                    hints = " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY"
+                    safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
 
@@ -318,6 +368,7 @@ def show_user_menu(
     users: list[str],
     theme_id: str = DEFAULT_THEME,
     default_user: str | None = None,
+    user_settings: dict[str, Any] | None = None,
 ) -> str | None:
     """Показывает меню выбора пользователя и возвращает выбранное имя или None."""
     if not users:
@@ -328,7 +379,7 @@ def show_user_menu(
     except locale.Error:
         pass
 
-    return _run_curses(_user_menu_main, users, theme_id, default_user)
+    return _run_curses(_user_menu_main, users, theme_id, default_user, user_settings)
 
 
 # ─── 2. Запрос пароля ─────────────────────────────────
@@ -339,8 +390,15 @@ def _password_prompt_main(
     username: str,
     theme_id: str,
     verify_fn: Callable[[str, str], bool],
+    user_settings: dict[str, Any] | None = None,
 ) -> bool:
     """Экран ввода системного пароля с маскировкой звёздочками."""
+    cfg = user_settings or {}
+    show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
+    cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+
     try:
         curses.curs_set(1)
     except curses.error:
@@ -371,33 +429,37 @@ def _password_prompt_main(
             inner_w = box_w - 2
             left = max(1, (max_x - box_w) // 2)
 
-            show_logo = SHOW_ASCII_LOGO and max_y >= 20 and box_w >= 60
-            logo_h = (len(ASCII_LOGO) + 2) if show_logo else 1
+            show_logo = cfg_show_logo and max_y >= 20 and box_w >= 60
+            logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
             total_h = logo_h + 9
             y = max(0, (max_y - total_h) // 2)
 
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
             y += 1
 
-            safe_addstr(stdscr, y, left, " > ", attrs["accent"])
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
             safe_addstr(
                 stdscr,
                 y,
-                left + 3,
-                truncate(f"Авторизация пользователя: {username}", box_w - 3),
+                left + len(heading_ptr),
+                truncate(f"Авторизация пользователя: {username}", box_w - len(heading_ptr)),
                 attrs["greeting"],
             )
             y += 2
 
-            hdr = "+-[ Введи пароль ]"
-            fill_t = max(0, box_w - len(hdr) - 1)
-            safe_addstr(
-                stdscr,
-                y,
-                left,
-                (hdr + ("-" * fill_t) + "+")[:box_w],
-                attrs["border"],
-            )
+            if show_borders:
+                hdr = "+-[ Введи пароль ]"
+                fill_t = max(0, box_w - len(hdr) - 1)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + ("-" * fill_t) + "+")[:box_w],
+                    attrs["border"],
+                )
+            else:
+                safe_addstr(stdscr, y, left, "  Введи пароль", attrs["dim"])
             y += 1
 
             prompt_prefix = "  Пароль: "
@@ -406,7 +468,8 @@ def _password_prompt_main(
             if len(password) > max_stars:
                 masked = "..." + masked[3:]
 
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            if show_borders:
+                safe_addstr(stdscr, y, left, "|", attrs["border"])
             safe_addstr(stdscr, y, left + 1, prompt_prefix, attrs["accent"])
             safe_addstr(
                 stdscr,
@@ -415,18 +478,20 @@ def _password_prompt_main(
                 masked.ljust(inner_w - len(prompt_prefix)),
                 attrs["greeting"],
             )
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            if show_borders:
+                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
             cursor_y = y
             cursor_x = min(left + box_w - 2, left + 1 + len(prompt_prefix) + len(masked))
             y += 1
 
-            safe_addstr(
-                stdscr,
-                y,
-                left,
-                "+" + ("-" * inner_w) + "+",
-                attrs["border"],
-            )
+            if show_borders:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    "+" + ("-" * inner_w) + "+",
+                    attrs["border"],
+                )
             y += 1
 
             if checking:
@@ -447,17 +512,18 @@ def _password_prompt_main(
                 )
             y += 2
 
-            if y < max_y - 1:
-                safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
-                y += 1
-            if y < max_y:
-                safe_addstr(
-                    stdscr,
-                    y,
-                    left,
-                    truncate(" [Enter] Войти  [Backspace] Стереть  [Esc] Назад в TTY", box_w),
-                    attrs["dim"],
-                )
+            if show_hints:
+                if show_borders and y < max_y - 1:
+                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    y += 1
+                if y < max_y:
+                    safe_addstr(
+                        stdscr,
+                        y,
+                        left,
+                        truncate(" [Enter] Войти  [Backspace] Стереть  [Esc] Назад в TTY", box_w),
+                        attrs["dim"],
+                    )
 
             try:
                 stdscr.move(cursor_y, cursor_x)
@@ -512,6 +578,7 @@ def show_password_prompt(
     username: str,
     theme_id: str,
     verify_fn: Callable[[str, str], bool],
+    user_settings: dict[str, Any] | None = None,
 ) -> bool:
     """Показывает окно ввода пароля. Возвращает True при успешной проверке."""
     try:
@@ -519,7 +586,7 @@ def show_password_prompt(
     except locale.Error:
         pass
 
-    return _run_curses(_password_prompt_main, username, theme_id, verify_fn)
+    return _run_curses(_password_prompt_main, username, theme_id, verify_fn, user_settings)
 
 
 # ─── 3. Главное меню выбора DE/WM ─────────────────────
@@ -537,11 +604,25 @@ def _draw_ui(
     countdown_active: bool,
     remaining_sec: float,
     countdown_cancelled_msg: bool,
+    user_settings: dict[str, Any] | None = None,
 ) -> int:
     """
     Отрисовывает весь TUI-интерфейс главного меню.
     Возвращает количество видимых строк меню.
     """
+    cfg = user_settings or {}
+    show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
+    time_format = str(cfg.get("time_format", TIME_FORMAT))
+    show_seconds = bool(cfg.get("show_seconds", SHOW_SECONDS))
+    cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    cfg_show_status = bool(cfg.get("show_status_bar", SHOW_STATUS_BAR))
+    cfg_show_greeting = bool(cfg.get("show_greeting", SHOW_GREETING))
+    cfg_show_session_type = bool(cfg.get("show_session_type", SHOW_SESSION_TYPE))
+    cfg_show_last_marker = bool(cfg.get("show_last_marker", SHOW_LAST_MARKER))
+    cfg_show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+    auto_timeout = int(cfg.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
+
     stdscr.erase()
     max_y, max_x = stdscr.getmaxyx()
 
@@ -554,21 +635,23 @@ def _draw_ui(
     inner_w = box_w - 2
     left = max(1, (max_x - box_w) // 2)
 
-    greeting_prefix = "> "
-    greeting_lines = textwrap.wrap(
-        greeting,
-        width=max(16, box_w - len(greeting_prefix) - 2),
-    ) or [greeting]
-    greeting_lines = greeting_lines[:2]
+    greeting_prefix = format_heading_pointer(pointer_style).lstrip()
+    greeting_lines = (
+        textwrap.wrap(
+            greeting,
+            width=max(16, box_w - len(greeting_prefix) - 2),
+        )
+        or [greeting]
+    )[:2] if cfg_show_greeting else []
 
-    show_logo = SHOW_ASCII_LOGO and max_y >= 21 and box_w >= 60
-    show_status = SHOW_STATUS_BAR and max_y >= 13
+    show_logo = cfg_show_logo and max_y >= 21 and box_w >= 60
+    show_status = cfg_show_status and max_y >= 13
 
-    logo_h = (len(ASCII_LOGO) + 2) if show_logo else 1
+    logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
     status_h = 1 if show_status else 0
     greeting_h = len(greeting_lines)
     countdown_h = 2 if (countdown_active or countdown_cancelled_msg) else 0
-    footer_h = 2 if max_y >= 16 else 1
+    footer_h = (2 if (show_borders and max_y >= 16) else 1) if cfg_show_hints else 0
     menu_borders_h = 2
     spacers_h = 2
 
@@ -595,11 +678,11 @@ def _draw_ui(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка / ASCII-логотип ───────────────────────
-    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo)
+    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
 
     # ─── 2. Строка статуса ─────────────────────────────
     if show_status:
-        now_str = datetime.now().strftime("%H:%M:%S")
+        now_str = format_clock(time_format, show_seconds)
         # «Продолжить в TTY» — это не DE/WM, поэтому в счётчике не участвует,
         # но по-прежнему выбирается цифрой в общем списке.
         session_count = sum(
@@ -615,7 +698,7 @@ def _draw_ui(
 
     # ─── 3. Приветствие ────────────────────────────────
     for idx, line in enumerate(greeting_lines):
-        prefix = greeting_prefix if idx == 0 else "  "
+        prefix = greeting_prefix if idx == 0 else (" " * len(greeting_prefix))
         safe_addstr(stdscr, y, left, prefix, attrs["accent"])
         safe_addstr(
             stdscr,
@@ -629,25 +712,36 @@ def _draw_ui(
 
     # ─── 4. Блок меню выбора DE/WM ─────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-    menu_title = "+-[ Выбери DE/WM ]"
-    fill_top = max(0, box_w - len(menu_title) - len(top_scroll) - 1)
-    menu_top = (menu_title + ("-" * fill_top) + top_scroll + "+")[:box_w]
-    safe_addstr(stdscr, y, left, menu_top, attrs["border"])
+    if show_borders:
+        menu_title = "+-[ Выбери DE/WM ]"
+        fill_top = max(0, box_w - len(menu_title) - len(top_scroll) - 1)
+        menu_top = (menu_title + ("-" * fill_top) + top_scroll + "+")[:box_w]
+        safe_addstr(stdscr, y, left, menu_top, attrs["border"])
+    else:
+        menu_title = "  Выбери DE/WM"
+        gap_top = max(1, box_w - len(menu_title) - len(top_scroll))
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            (menu_title + (" " * gap_top) + top_scroll)[:box_w],
+            attrs["dim"],
+        )
     y += 1
 
     end_idx = min(len(sessions), scroll_offset + visible_items)
     for i in range(scroll_offset, end_idx):
         name, exec_cmd = sessions[i]
         is_selected = i == selected_idx
-        is_last = last_used_exec is not None and exec_cmd == last_used_exec
+        is_last = cfg_show_last_marker and last_used_exec is not None and exec_cmd == last_used_exec
         is_tty = exec_cmd == TTY_OPTION_EXEC
 
         shortcut = _shortcut_for_index(i)
-        pointer = " >> " if is_selected else "    "
+        pointer = format_pointer(pointer_style, is_selected)
         key_label = f"[{shortcut}] " if shortcut != " " else "    "
 
         badge_text, badge_style = (
-            _session_badge(exec_cmd) if SHOW_SESSION_TYPE else ("", "dim")
+            _session_badge(exec_cmd) if cfg_show_session_type else ("", "dim")
         )
         # Маркер *last — слева от типа сессии: «*last [X11]», а не «[X11] *last»
         last_marker = "*last" if is_last else ""
@@ -660,7 +754,8 @@ def _draw_ui(
         left_part = f"{pointer}{key_label}{display_name}"
         gap = max(1, inner_w - len(left_part) - len(right_meta) - 1)
 
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
 
         if is_selected:
             full_row = (left_part + (" " * gap) + right_meta + " ")[:inner_w]
@@ -687,20 +782,30 @@ def _draw_ui(
                 safe_addstr(stdscr, y, meta_x, badge_text, attrs[badge_style])
             safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
 
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
     hidden_below = len(sessions) - end_idx
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
-    fill_bot = max(0, inner_w - len(bot_scroll))
-    menu_bottom = ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w]
-    safe_addstr(stdscr, y, left, menu_bottom, attrs["border"])
+    if show_borders:
+        fill_bot = max(0, inner_w - len(bot_scroll))
+        menu_bottom = ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w]
+        safe_addstr(stdscr, y, left, menu_bottom, attrs["border"])
+    elif bot_scroll:
+        safe_addstr(
+            stdscr,
+            y,
+            left + max(0, box_w - len(bot_scroll)),
+            bot_scroll,
+            attrs["dim"],
+        )
     y += 1
 
     # ─── 5. Блок автозапуска / статуса таймера ─────────
     if countdown_active:
         secs_left = max(1, math.ceil(remaining_sec))
-        total_t = max(1, AUTO_SELECT_TIMEOUT)
+        total_t = max(1, auto_timeout)
         bar_w = 10
         filled = max(0, min(bar_w, round((remaining_sec / total_t) * bar_w)))
         bar = "[" + ("#" * filled) + ("." * (bar_w - filled)) + "]"
@@ -738,14 +843,15 @@ def _draw_ui(
     y += 1
 
     # ─── 6. Подвал с подсказками клавиш ────────────────
-    if footer_h >= 2 and y < max_y - 1:
-        safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
-        y += 1
-    if y < max_y:
-        hints = " [Up/Down,j/k] Выбор [PgUp/PgDn] Стр. [1-9] Старт [w] Настройки [q] TTY"
-        if box_w < 70:
-            hints = " [Up/Down] Выбор  [1-9] Старт  [w] Настройки  [q] TTY"
-        safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+    if cfg_show_hints:
+        if show_borders and footer_h >= 2 and y < max_y - 1:
+            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            y += 1
+        if y < max_y:
+            hints = " [Up/Down,j/k] Выбор [PgUp/PgDn] Стр. [1-9] Старт [w] Настройки [q] TTY"
+            if box_w < 70:
+                hints = " [Up/Down] Выбор  [1-9] Старт  [w] Настройки  [q] TTY"
+            safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
     return visible_items
@@ -758,8 +864,12 @@ def _curses_main(
     greeting: str,
     username: str,
     theme_id: str,
+    user_settings: dict[str, Any] | None = None,
 ) -> tuple[str, str] | None:
     """Основной цикл интерактивного curses-меню."""
+    cfg = user_settings or {}
+    auto_timeout = int(cfg.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
+
     try:
         curses.curs_set(0)
     except curses.error:
@@ -777,9 +887,9 @@ def _curses_main(
     selected_idx, default_result = _find_default_index(sessions, last_used_exec)
     scroll_offset = 0
 
-    countdown_active = default_result is not None and AUTO_SELECT_TIMEOUT > 0
+    countdown_active = default_result is not None and auto_timeout > 0
     countdown_cancelled_msg = False
-    deadline = time.monotonic() + AUTO_SELECT_TIMEOUT if countdown_active else 0.0
+    deadline = time.monotonic() + auto_timeout if countdown_active else 0.0
 
     # Пока идёт обратный отсчёт — перерисовываемся каждые 100 мс, а без него
     # просыпаемся раз в секунду, чтобы на строке статуса шли живые часы.
@@ -803,6 +913,7 @@ def _curses_main(
             countdown_active=countdown_active,
             remaining_sec=remaining,
             countdown_cancelled_msg=countdown_cancelled_msg,
+            user_settings=cfg,
         )
 
         if selected_idx < scroll_offset:
@@ -870,6 +981,7 @@ def show_menu(
     last_used_exec: str | None = None,
     username: str | None = None,
     theme_id: str = DEFAULT_THEME,
+    user_settings: dict[str, Any] | None = None,
 ) -> tuple[str, str] | None:
     """
     Показывает интерактивное curses-меню и возвращает выбор пользователя.
@@ -892,4 +1004,5 @@ def show_menu(
         greeting,
         active_user,
         theme_id,
+        user_settings,
     )

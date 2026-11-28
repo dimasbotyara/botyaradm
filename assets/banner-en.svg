@@ -78,17 +78,18 @@
 
       <!-- Selected row -->
       <rect x="0" y="14" width="324" height="24" rx="4" fill="#1d4ed8"/>
-      <text x="8" y="30" font-weight="700"><tspan fill="#ffffff">&gt;&gt; [1] Hyprland        </tspan><tspan fill="#facc15">*last</tspan><tspan fill="#ffffff"> [Wayland]</tspan></text>
+      <text x="8" y="30" fill="#ffffff" font-weight="700">&gt;&gt; [1] Hyprland</text>
+      <text x="316" y="30" text-anchor="end" font-weight="700"><tspan fill="#facc15">*last</tspan><tspan fill="#ffffff"> [Wayland]</tspan></text>
 
       <!-- Other rows -->
       <text x="8" y="56" fill="#22d3ee">   [2] XFCE</text>
-      <text x="234" y="56" fill="#4ade80">[X11]</text>
+      <text x="316" y="56" text-anchor="end" fill="#4ade80">[X11]</text>
 
       <text x="8" y="80" fill="#22d3ee">   [3] i3wm</text>
-      <text x="234" y="80" fill="#4ade80">[X11]</text>
+      <text x="316" y="80" text-anchor="end" fill="#4ade80">[X11]</text>
 
       <text x="8" y="104" fill="#67e8f9">   [4] Continue in TTY</text>
-      <text x="234" y="104" fill="#64748b">[TTY]</text>
+      <text x="316" y="104" text-anchor="end" fill="#64748b">[TTY]</text>
 
       <text x="0" y="128" fill="#22d3ee" font-weight="700">+------------------------------------+</text>
 

@@ -1,22 +1,31 @@
 """
 settings_menu.py — Полноценное меню настроек botyaradm (клавиша `w`).
 
-В отличие от мастера первоначальной настройки (setup_wizard, флаг --setup),
-меню настроек:
+Особенности:
   - открывается поверх главного меню в любой момент;
-  - показывает все текущие значения одним списком (без вопросов-шагов);
+  - показывает все настройки одним прокручиваемым списком;
   - применяет и сохраняет изменения сразу при переключении;
+  - включает подэкран скрытия DE/WM и ручную проверку обновлений через `git pull`;
   - [Esc/q] возвращает в главное меню.
-
-Новые настройки временно не добавляются — только существующие:
-  тема оформления, опрос пользователя, пользователь по умолчанию, пароль.
 """
 
 import curses
 import locale
+import textwrap
 from typing import Any
 
-from settings import save_settings
+from config import (
+    AUTO_SELECT_TIMEOUT,
+    AUTO_SELECT_TIMEOUT_OPTIONS,
+    DEFAULT_THEME,
+    POINTER_STYLE,
+    POINTER_STYLES,
+    SHOW_BORDERS,
+    SHOW_HINTS,
+    TIME_FORMAT,
+    TTY_OPTION_EXEC,
+)
+from settings import default_settings, save_settings
 from setup_wizard import _prompt_step
 from themes import (
     THEME_ORDER,
@@ -24,7 +33,14 @@ from themes import (
     init_theme_colors,
     reset_tty_palette,
 )
-from tui_utils import decode_escape_sequence, safe_addstr, truncate
+from tui_utils import (
+    decode_escape_sequence,
+    format_heading_pointer,
+    format_pointer,
+    safe_addstr,
+    truncate,
+)
+from updater import is_git_repo, run_git_update
 
 
 def _draw_settings_box(
@@ -33,6 +49,9 @@ def _draw_settings_box(
     rows: list[dict[str, Any]],
     selected_idx: int,
     scroll_offset: int,
+    show_borders: bool = True,
+    pointer_style: str = ">>",
+    show_hints: bool = True,
 ) -> int:
     """Отрисовывает экран меню настроек. Возвращает число видимых строк."""
     stdscr.erase()
@@ -47,9 +66,9 @@ def _draw_settings_box(
     inner_w = box_w - 2
     left = max(1, (max_x - box_w) // 2)
 
-    header_h = 4       # шапка + заголовок
-    menu_chrome_h = 2  # рамка списка
-    footer_h = 2
+    header_h = 4 if show_borders else 2
+    menu_chrome_h = 2
+    footer_h = (2 if show_borders else 1) if show_hints else 0
     spacers_h = 2
 
     fixed_h = header_h + menu_chrome_h + footer_h + spacers_h
@@ -67,29 +86,32 @@ def _draw_settings_box(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка настроек ─────────────────────────────
-    top_border = "+" + "=" * inner_w + "+"
-    safe_addstr(stdscr, y, left, top_border, attrs["border"])
-    y += 1
-
     banner_left = " [ botyaradm // Настройки ]"
     banner_right = "[w] "
     gap_banner = max(1, inner_w - len(banner_left) - len(banner_right))
     banner_mid = (banner_left + (" " * gap_banner) + banner_right)[:inner_w]
-    safe_addstr(stdscr, y, left, "|", attrs["border"])
-    safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
-    y += 1
-
-    safe_addstr(stdscr, y, left, top_border, attrs["border"])
-    y += 1
+    if show_borders:
+        top_border = "+" + "=" * inner_w + "+"
+        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        y += 1
+        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        y += 1
+        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        y += 1
+    else:
+        safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+        y += 1
 
     # ─── 2. Заголовок и подзаголовок ───────────────────
-    safe_addstr(stdscr, y, left, " > ", attrs["accent"])
+    heading_ptr = format_heading_pointer(pointer_style)
+    safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
     safe_addstr(
         stdscr,
         y,
-        left + 3,
-        truncate("Настройки botyaradm", box_w - 3),
+        left + len(heading_ptr),
+        truncate("Настройки botyaradm", box_w - len(heading_ptr)),
         attrs["greeting"],
     )
     y += 1
@@ -104,15 +126,26 @@ def _draw_settings_box(
 
     # ─── 3. Список настроек ────────────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-    list_title = "+-[ Настройки ]"
-    fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
-    safe_addstr(
-        stdscr,
-        y,
-        left,
-        (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
-        attrs["border"],
-    )
+    if show_borders:
+        list_title = f"+-[ Настройки ({selected_idx + 1}/{len(rows)}) ]"
+        fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
+            attrs["border"],
+        )
+    else:
+        list_title = f"  Настройки ({selected_idx + 1}/{len(rows)})"
+        gap_top = max(1, box_w - len(list_title) - len(top_scroll))
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            (list_title + (" " * gap_top) + top_scroll)[:box_w],
+            attrs["dim"],
+        )
     y += 1
 
     end_idx = min(len(rows), scroll_offset + visible_items)
@@ -123,7 +156,7 @@ def _draw_settings_box(
         enabled: bool = row["enabled"]
         is_sel = i == selected_idx
 
-        pointer = " >> " if is_sel else "    "
+        pointer = format_pointer(pointer_style, is_sel)
         shortcut = str(i + 1) if i < 9 else ("0" if i == 9 else " ")
         key_tag = f"[{shortcut}] " if shortcut != " " else "    "
 
@@ -135,7 +168,8 @@ def _draw_settings_box(
         left_part = f"{pointer}{key_tag}{truncate(label, avail_label)}"
         gap = max(1, inner_w - len(left_part) - len(right_value) - 1)
 
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
         if is_sel:
             row_text = (left_part + (" " * gap) + right_value + " ")[:inner_w]
             if len(row_text) < inner_w:
@@ -161,43 +195,402 @@ def _draw_settings_box(
                     value_attr,
                 )
             safe_addstr(stdscr, y, left + box_w - 2, " ", label_attr)
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
 
     hidden_below = len(rows) - end_idx
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
-    fill_b = max(0, inner_w - len(bot_scroll))
-    safe_addstr(
-        stdscr,
-        y,
-        left,
-        ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
-        attrs["border"],
-    )
+    if show_borders:
+        fill_b = max(0, inner_w - len(bot_scroll))
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+            attrs["border"],
+        )
+    elif bot_scroll:
+        safe_addstr(
+            stdscr,
+            y,
+            left + max(0, box_w - len(bot_scroll)),
+            bot_scroll,
+            attrs["dim"],
+        )
     y += 1
 
     # ─── 4. Подвал с подсказками ───────────────────────
-    if y < max_y - 1:
-        safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
-        y += 1
-    if y < max_y:
-        hints = " [Up/Down,j/k] Выбор  [Enter] Изменить  [←/→] Перекл.  [Esc] Назад"
-        if box_w < 58:
-            hints = " [Up/Down] Выбор  [Enter] Изменить  [Esc] Назад"
-        safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+    if show_hints:
+        if show_borders and y < max_y - 1:
+            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            y += 1
+        if y < max_y:
+            hints = " [Up/Down,j/k] Выбор  [Enter] Изменить  [←/→] Перекл.  [Esc] Назад"
+            if box_w < 64:
+                hints = " [Up/Down] Выбор  [Enter] Изменить  [Esc] Назад"
+            safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
     return visible_items
+
+
+def _hidden_sessions_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    available_sessions: list[tuple[str, str]],
+    hidden_set: set[str],
+    show_borders: bool,
+    pointer_style: str,
+    show_hints: bool,
+) -> list[str]:
+    """
+    Подэкран выбора скрытых DE/WM и TTY (чекбоксы).
+    [Space/Enter] переключает видимость, [Esc/q] возвращается назад.
+    Скрыть последний оставшийся видимый пункт нельзя.
+    """
+    items = list(available_sessions)
+    selected_idx = 0
+    scroll_offset = 0
+    warning_msg = ""
+
+    while True:
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        if max_y < 10 or max_x < 28:
+            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+            stdscr.refresh()
+            visible_items = 1
+        else:
+            box_w = min(74, max_x - 2)
+            inner_w = box_w - 2
+            left = max(1, (max_x - box_w) // 2)
+
+            header_h = 4 if show_borders else 2
+            footer_h = (2 if show_borders else 1) if show_hints else 0
+            fixed_h = header_h + 2 + footer_h + 2
+            avail_items = max(1, max_y - fixed_h)
+            visible_items = min(max(1, len(items)), avail_items)
+
+            if items:
+                if selected_idx < scroll_offset:
+                    scroll_offset = selected_idx
+                elif selected_idx >= scroll_offset + visible_items:
+                    scroll_offset = max(0, selected_idx - visible_items + 1)
+                max_scroll = max(0, len(items) - visible_items)
+                scroll_offset = max(0, min(scroll_offset, max_scroll))
+
+            total_h = fixed_h + visible_items
+            y = max(0, (max_y - total_h) // 2)
+
+            banner_left = " [ botyaradm // Скрытие DE/WM ]"
+            banner_right = f"[Скрыто: {len(hidden_set)}] "
+            gap_b = max(1, inner_w - len(banner_left) - len(banner_right))
+            banner_mid = (banner_left + (" " * gap_b) + banner_right)[:inner_w]
+            if show_borders:
+                top_border = "+" + "=" * inner_w + "+"
+                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                y += 1
+                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                y += 1
+            else:
+                safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+                y += 1
+
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
+            safe_addstr(
+                stdscr,
+                y,
+                left + len(heading_ptr),
+                truncate("Отметь пункты, которые нужно скрыть из главного меню", box_w - len(heading_ptr)),
+                attrs["greeting"],
+            )
+            y += 1
+            if warning_msg:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate(f"   [!] {warning_msg}", box_w),
+                    attrs["error"],
+                )
+            else:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate("   [x] Скрыто  [ ] Показано · Минимум 1 пункт должен остаться", box_w),
+                    attrs["dim"],
+                )
+            y += 2
+
+            top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
+            if show_borders:
+                hdr = "+-[ Сессии ]"
+                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            else:
+                hdr = "  Сессии"
+                gap_t = max(1, box_w - len(hdr) - len(top_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + (" " * gap_t) + top_scroll)[:box_w],
+                    attrs["dim"],
+                )
+            y += 1
+
+            if not items:
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + 1,
+                    truncate("   Нет обнаруженных DE/WM.", inner_w).ljust(inner_w),
+                    attrs["dim"],
+                )
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+                end_idx = 0
+            else:
+                end_idx = min(len(items), scroll_offset + visible_items)
+                for i in range(scroll_offset, end_idx):
+                    name, cmd = items[i]
+                    is_sel = i == selected_idx
+                    is_hidden = cmd in hidden_set
+                    pointer = format_pointer(pointer_style, is_sel)
+                    box_mark = "[x] " if is_hidden else "[ ] "
+                    status_tag = "Скрыто" if is_hidden else "Видно"
+                    avail_name = max(8, inner_w - len(pointer) - len(box_mark) - len(status_tag) - 2)
+                    left_part = f"{pointer}{box_mark}{truncate(name, avail_name)}"
+                    gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
+
+                    if show_borders:
+                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    if is_sel:
+                        row = (left_part + (" " * gap) + status_tag + " ")[:inner_w]
+                        safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
+                    else:
+                        row_attr = attrs["dim"] if is_hidden else attrs["unselected"]
+                        tag_attr = attrs["error"] if is_hidden else attrs["accent"]
+                        safe_addstr(stdscr, y, left + 1, left_part, row_attr)
+                        safe_addstr(stdscr, y, left + 1 + len(left_part), " " * gap, row_attr)
+                        safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, status_tag, tag_attr)
+                        safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
+                    if show_borders:
+                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    y += 1
+
+            hidden_below = max(0, len(items) - end_idx)
+            bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
+            if show_borders:
+                fill_b = max(0, inner_w - len(bot_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            elif bot_scroll:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + max(0, box_w - len(bot_scroll)),
+                    bot_scroll,
+                    attrs["dim"],
+                )
+            y += 1
+
+            if show_hints:
+                if show_borders and y < max_y - 1:
+                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    y += 1
+                if y < max_y:
+                    hints = " [Up/Down,j/k] Выбор  [Space/Enter] Скрыть/Показать  [Esc] Назад"
+                    safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+
+            stdscr.refresh()
+
+        key = stdscr.getch()
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, -1)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+        if key in (ord("q"), ord("Q"), 27):
+            return sorted(hidden_set)
+        if not items:
+            continue
+
+        if key in (curses.KEY_ENTER, 10, 13, ord(" ")):
+            cmd = items[selected_idx][1]
+            if cmd in hidden_set:
+                hidden_set.remove(cmd)
+                warning_msg = ""
+            else:
+                visible_now = sum(1 for _n, c in items if c not in hidden_set)
+                if visible_now <= 1:
+                    warning_msg = "Нельзя скрыть последний оставшийся пункт!"
+                else:
+                    hidden_set.add(cmd)
+                    warning_msg = ""
+        elif key in (curses.KEY_UP, ord("k"), ord("K")):
+            selected_idx = (selected_idx - 1) % len(items)
+            warning_msg = ""
+        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+            selected_idx = (selected_idx + 1) % len(items)
+            warning_msg = ""
+        elif key in (curses.KEY_HOME, ord("g")):
+            selected_idx = 0
+        elif key in (curses.KEY_END, ord("G")):
+            selected_idx = len(items) - 1
+        elif key == curses.KEY_PPAGE:
+            selected_idx = max(0, selected_idx - visible_items)
+        elif key == curses.KEY_NPAGE:
+            selected_idx = min(len(items) - 1, selected_idx + visible_items)
+
+
+def _git_update_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    show_borders: bool,
+    pointer_style: str,
+) -> None:
+    """
+    Экран ручной проверки обновлений через `git pull`.
+    Сетевой запрос выполняется только после входа на этот экран.
+    """
+    def _render(status_title: str, message: str, msg_attr: int, done: bool) -> None:
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        if max_y < 8 or max_x < 28:
+            safe_addstr(stdscr, 0, 0, message, msg_attr)
+            stdscr.refresh()
+            return
+
+        box_w = min(70, max_x - 2)
+        inner_w = box_w - 2
+        left = max(1, (max_x - box_w) // 2)
+        wrapped = textwrap.wrap(message, width=max(16, inner_w - 4)) or [message]
+        total_h = (6 if show_borders else 4) + len(wrapped)
+        y = max(0, (max_y - total_h) // 2)
+
+        if show_borders:
+            safe_addstr(stdscr, y, left, "+" + "=" * inner_w + "+", attrs["border"])
+            y += 1
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(
+                stdscr,
+                y,
+                left + 1,
+                truncate(" [ botyaradm // Обновление через git pull ]", inner_w).ljust(inner_w),
+                attrs["accent"],
+            )
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            y += 1
+            safe_addstr(stdscr, y, left, "+" + "=" * inner_w + "+", attrs["border"])
+            y += 1
+        else:
+            safe_addstr(
+                stdscr,
+                y,
+                left + 1,
+                truncate(" [ botyaradm // Обновление через git pull ]", inner_w),
+                attrs["accent"],
+            )
+            y += 1
+
+        heading_ptr = format_heading_pointer(pointer_style)
+        safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
+        safe_addstr(
+            stdscr,
+            y,
+            left + len(heading_ptr),
+            truncate(status_title, box_w - len(heading_ptr)),
+            attrs["greeting"],
+        )
+        y += 2
+
+        for line in wrapped:
+            safe_addstr(stdscr, y, left + 2, truncate(line, inner_w - 2), msg_attr)
+            y += 1
+
+        if done:
+            y += 1
+            safe_addstr(
+                stdscr,
+                y,
+                left,
+                truncate(" Нажми любую клавишу для возврата в настройки...", box_w),
+                attrs["dim"],
+            )
+
+        stdscr.refresh()
+
+    _render(
+        "Проверка обновлений...",
+        "Проверяем подключение к интернету и выполняем git pull --ff-only...",
+        attrs["countdown"],
+        done=False,
+    )
+
+    ok, message = run_git_update()
+    _render(
+        "Обновление завершено" if ok else "Не удалось обновиться",
+        message,
+        attrs["accent"] if ok else attrs["error"],
+        done=True,
+    )
+
+    stdscr.timeout(-1)
+    while True:
+        key = stdscr.getch()
+        if key == curses.KEY_RESIZE:
+            _render(
+                "Обновление завершено" if ok else "Не удалось обновиться",
+                message,
+                attrs["accent"] if ok else attrs["error"],
+                done=True,
+            )
+            continue
+        if key == 3:
+            raise KeyboardInterrupt
+        return
 
 
 def _bool_label(value: bool) -> str:
     return "Да" if value else "Нет"
 
 
+def _timeout_label(seconds: int) -> str:
+    if seconds <= 0:
+        return "Выкл"
+    return f"{seconds} сек"
+
+
 def _settings_main(
     stdscr: "curses.window",
     users: list[str],
     result: dict[str, Any],
+    available_sessions: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Цикл интерактивного меню настроек. Возвращает (уже сохранённый) result."""
     try:
@@ -215,15 +608,142 @@ def _settings_main(
     stdscr.timeout(-1)
 
     multi_user = len(users) > 1
+    sessions_list = available_sessions or []
+    has_git = is_git_repo()
+    pointer_symbols = [sym for sym, _desc in POINTER_STYLES]
+
+    bool_keys = {
+        "show_seconds",
+        "show_borders",
+        "show_ascii_logo",
+        "show_status_bar",
+        "show_greeting",
+        "show_session_type",
+        "show_last_marker",
+        "show_hints",
+        "clear_terminal",
+        "ask_user_always",
+        "require_password",
+    }
 
     def build_rows() -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        theme_id = str(result.get("theme", "botyaradm_classic"))
+        theme_id = str(result.get("theme", DEFAULT_THEME))
+        hidden_list = result.get("hidden_sessions", [])
+        hidden_count = len(hidden_list) if isinstance(hidden_list, list) else 0
+        time_fmt = str(result.get("time_format", TIME_FORMAT))
+        pointer_sym = str(result.get("pointer_style", POINTER_STYLE))
+        timeout_val = int(result.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
+
         rows.append(
             {
                 "key": "theme",
                 "label": "Тема оформления",
                 "value": THEMES[theme_id].name if theme_id in THEMES else theme_id,
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "time_format",
+                "label": "Формат времени",
+                "value": "12ч (AM/PM)" if time_fmt == "12h" else "24ч",
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_seconds",
+                "label": "Показывать секунды в часах",
+                "value": _bool_label(bool(result.get("show_seconds", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_borders",
+                "label": "Обводка (рамки) у всех меню",
+                "value": _bool_label(bool(result.get("show_borders", SHOW_BORDERS))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "pointer_style",
+                "label": "Указатель выбранного пункта",
+                "value": pointer_sym,
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "hidden_sessions",
+                "label": "Скрыть DE/WM",
+                "value": f"Скрыто: {hidden_count}" if hidden_count > 0 else "Все показаны",
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_ascii_logo",
+                "label": "ASCII-логотип в шапке",
+                "value": _bool_label(bool(result.get("show_ascii_logo", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_status_bar",
+                "label": "Строка статуса (часы, юзер)",
+                "value": _bool_label(bool(result.get("show_status_bar", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_greeting",
+                "label": "Приветствие в главном меню",
+                "value": _bool_label(bool(result.get("show_greeting", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_session_type",
+                "label": "Теги [X11] / [Wayland] / [TTY]",
+                "value": _bool_label(bool(result.get("show_session_type", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_last_marker",
+                "label": "Маркер *last у последней сессии",
+                "value": _bool_label(bool(result.get("show_last_marker", True))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "show_hints",
+                "label": "Подсказки клавиш внизу",
+                "value": _bool_label(bool(result.get("show_hints", SHOW_HINTS))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "auto_select_timeout",
+                "label": "Таймаут автозапуска",
+                "value": _timeout_label(timeout_val),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "clear_terminal",
+                "label": "Очищать терминал до и после",
+                "value": _bool_label(bool(result.get("clear_terminal", True))),
                 "enabled": True,
             }
         )
@@ -253,12 +773,28 @@ def _settings_main(
                 "enabled": True,
             }
         )
+        rows.append(
+            {
+                "key": "git_update",
+                "label": "Проверить обновления (git pull)",
+                "value": "Нажми Enter" if has_git else "Нет .git",
+                "enabled": has_git,
+            }
+        )
+        rows.append(
+            {
+                "key": "reset_defaults",
+                "label": "Сбросить настройки по умолчанию",
+                "value": "Enter",
+                "enabled": True,
+            }
+        )
         return rows
 
     rows = build_rows()
     selected_idx = 0
     scroll_offset = 0
-    attrs = init_theme_colors(str(result.get("theme", "botyaradm_classic")), stdscr)
+    attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
 
     def apply_and_save() -> None:
         save_settings(result)
@@ -266,6 +802,9 @@ def _settings_main(
     while True:
         rows = build_rows()
         selected_idx = max(0, min(selected_idx, len(rows) - 1))
+        cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
+        cur_pointer = str(result.get("pointer_style", POINTER_STYLE))
+        cur_hints = bool(result.get("show_hints", SHOW_HINTS))
 
         visible_items = _draw_settings_box(
             stdscr=stdscr,
@@ -273,6 +812,9 @@ def _settings_main(
             rows=rows,
             selected_idx=selected_idx,
             scroll_offset=scroll_offset,
+            show_borders=cur_borders,
+            pointer_style=cur_pointer,
+            show_hints=cur_hints,
         )
 
         if selected_idx < scroll_offset:
@@ -296,26 +838,79 @@ def _settings_main(
             return result
 
         current = rows[selected_idx]
-        is_bool = current["key"] in ("ask_user_always", "require_password")
+        cur_key = current["key"]
 
-        def toggle_current() -> None:
-            if current["key"] == "ask_user_always":
-                result["ask_user_always"] = not bool(result.get("ask_user_always", False))
-                if result["ask_user_always"] and result.get("default_user") not in users:
+        def cycle_value(direction: int = 1) -> None:
+            if not current["enabled"]:
+                return
+            if cur_key in bool_keys:
+                result[cur_key] = not bool(result.get(cur_key, False))
+                if cur_key == "ask_user_always" and result[cur_key] and result.get("default_user") not in users:
                     result["default_user"] = users[0]
-            elif current["key"] == "require_password":
-                result["require_password"] = not bool(result.get("require_password", False))
-            apply_and_save()
+                apply_and_save()
+            elif cur_key == "time_format":
+                result["time_format"] = "12h" if result.get("time_format", TIME_FORMAT) == "24h" else "24h"
+                apply_and_save()
+            elif cur_key == "pointer_style":
+                cur_sym = str(result.get("pointer_style", POINTER_STYLE))
+                idx = pointer_symbols.index(cur_sym) if cur_sym in pointer_symbols else 0
+                result["pointer_style"] = pointer_symbols[(idx + direction) % len(pointer_symbols)]
+                apply_and_save()
+            elif cur_key == "auto_select_timeout":
+                cur_t = int(result.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
+                idx = (
+                    AUTO_SELECT_TIMEOUT_OPTIONS.index(cur_t)
+                    if cur_t in AUTO_SELECT_TIMEOUT_OPTIONS
+                    else 0
+                )
+                result["auto_select_timeout"] = AUTO_SELECT_TIMEOUT_OPTIONS[
+                    (idx + direction) % len(AUTO_SELECT_TIMEOUT_OPTIONS)
+                ]
+                apply_and_save()
 
         def activate_current() -> None:
             nonlocal attrs
             if not current["enabled"]:
                 return
-            if is_bool:
-                toggle_current()
+            if cur_key in bool_keys or cur_key in ("time_format", "auto_select_timeout"):
+                cycle_value(1)
                 return
-            if current["key"] == "theme":
-                prev_theme = str(result.get("theme", "botyaradm_classic"))
+            if cur_key == "pointer_style":
+                cur_sym = str(result.get("pointer_style", POINTER_STYLE))
+                init_idx = pointer_symbols.index(cur_sym) if cur_sym in pointer_symbols else 0
+                action, idx = _prompt_step(
+                    stdscr=stdscr,
+                    theme_id=str(result.get("theme", DEFAULT_THEME)),
+                    step_label="Указатель",
+                    title="Выбери указатель выбранного пункта:",
+                    subtitle="Будет использоваться во всех меню botyaradm",
+                    items=POINTER_STYLES,
+                    initial_idx=init_idx,
+                    can_go_back=True,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                )
+                if action == "ok":
+                    result["pointer_style"] = pointer_symbols[idx]
+                    apply_and_save()
+                return
+            if cur_key == "hidden_sessions":
+                cur_hidden = set(result.get("hidden_sessions", []))
+                updated = _hidden_sessions_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    available_sessions=sessions_list,
+                    hidden_set=cur_hidden,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                )
+                result["hidden_sessions"] = updated
+                apply_and_save()
+                return
+            if cur_key == "theme":
+                prev_theme = str(result.get("theme", DEFAULT_THEME))
                 theme_items = [
                     (THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
                 ]
@@ -332,38 +927,65 @@ def _settings_main(
                     initial_idx=init_idx,
                     is_theme_step=True,
                     can_go_back=True,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
                 )
                 if action == "ok":
                     result["theme"] = THEME_ORDER[idx]
                     attrs = init_theme_colors(result["theme"], stdscr)
                     apply_and_save()
                 else:
-                    # Отмена — возвращаем прежнюю палитру
                     attrs = init_theme_colors(prev_theme, stdscr)
                 return
-            if current["key"] == "default_user":
+            if cur_key == "default_user":
                 cur_def = str(result.get("default_user", users[0]))
                 init_idx = users.index(cur_def) if cur_def in users else 0
                 action, idx = _prompt_step(
                     stdscr=stdscr,
-                    theme_id=str(result.get("theme", "botyaradm_classic")),
+                    theme_id=str(result.get("theme", DEFAULT_THEME)),
                     step_label="Пользователь",
                     title="Пользователь по умолчанию:",
                     subtitle="Этот пользователь будет входить автоматически",
                     items=[(u, "Системный пользователь") for u in users],
                     initial_idx=init_idx,
                     can_go_back=True,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
                 )
                 if action == "ok":
                     result["default_user"] = users[idx]
                     apply_and_save()
+                return
+            if cur_key == "git_update":
+                _git_update_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                )
+                return
+            if cur_key == "reset_defaults":
+                defaults = default_settings()
+                defaults["setup_completed"] = True
+                if users and defaults.get("default_user") not in users:
+                    defaults["default_user"] = users[0]
+                result.clear()
+                result.update(defaults)
+                attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
+                apply_and_save()
+                return
 
         if key in (curses.KEY_ENTER, 10, 13, ord(" ")):
             activate_current()
             continue
 
-        if key in (curses.KEY_LEFT, curses.KEY_RIGHT) and is_bool and current["enabled"]:
-            toggle_current()
+        if key == curses.KEY_LEFT:
+            cycle_value(-1)
+            continue
+        if key == curses.KEY_RIGHT:
+            cycle_value(1)
             continue
 
         if ord("1") <= key <= ord("9"):
@@ -399,6 +1021,7 @@ def _settings_main(
 def run_settings_menu(
     users: list[str],
     current_settings: dict[str, Any] | None = None,
+    available_sessions: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """
     Открывает полноценное меню настроек.
@@ -411,13 +1034,13 @@ def run_settings_menu(
     except locale.Error:
         pass
 
-    result = dict(current_settings) if current_settings else {}
+    result = dict(current_settings) if current_settings else default_settings()
     if not users:
         users = [str(result.get("default_user", "user"))]
 
     def _wrapped(stdscr: "curses.window") -> dict[str, Any]:
         try:
-            return _settings_main(stdscr, users, result)
+            return _settings_main(stdscr, users, result, available_sessions)
         finally:
             try:
                 stdscr.erase()
