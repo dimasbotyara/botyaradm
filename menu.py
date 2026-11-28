@@ -268,7 +268,7 @@ def _user_menu_main(
                 safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
                 y += 1
             if y < max_y:
-                hints = " [Up/Down, j/k] Выбор  [1-9] Быстро  [Enter] Далее  [q/Esc] TTY"
+                hints = " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY"
                 safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
@@ -303,6 +303,10 @@ def _user_menu_main(
             selected_idx = 0
         elif key in (curses.KEY_END, ord("G")):
             selected_idx = len(users) - 1
+        elif key == curses.KEY_PPAGE:
+            selected_idx = max(0, selected_idx - visible_items)
+        elif key == curses.KEY_NPAGE:
+            selected_idx = min(len(users) - 1, selected_idx + visible_items)
 
         if selected_idx < scroll_offset:
             scroll_offset = selected_idx
@@ -738,7 +742,7 @@ def _draw_ui(
         safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
         y += 1
     if y < max_y:
-        hints = " [Up/Down, j/k] Выбор  [1-9] Старт  [Enter] OK  [w] Настройки  [q] TTY"
+        hints = " [Up/Down,j/k] Выбор [PgUp/PgDn] Стр. [1-9] Старт [w] Настройки [q] TTY"
         if box_w < 70:
             hints = " [Up/Down] Выбор  [1-9] Старт  [w] Настройки  [q] TTY"
         safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])

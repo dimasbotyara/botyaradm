@@ -251,9 +251,18 @@ def _draw_wizard_box(
         safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
         y += 1
     if y < max_y:
-        back_hint = "  [b/Backspace] Назад" if can_go_back else ""
-        quick_hint = "  [1-9] Быстро" if not is_theme_step else "  [PgUp/PgDn] Страница"
-        hints = f" [Up/Down, j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [q/Esc] Выход"
+        back_hint = "  [b] Назад" if can_go_back else ""
+        if is_theme_step:
+            quick_hint = "  [PgUp/PgDn] Стр."
+            quick_hint_short = "  [PgUp/PgDn]"
+        else:
+            quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
+            quick_hint_short = "  [1-9] Быстро"
+        hints = f" [Up/Down,j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+        if len(hints) > box_w:
+            hints = f" [Up/Down] Выбор{quick_hint_short}  [Enter] Далее{back_hint}  [Esc] Выход"
+        if len(hints) > box_w:
+            hints = f" [Up/Down] Выбор  [Enter] Далее{back_hint}  [Esc] Выход"
         safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
