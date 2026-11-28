@@ -24,7 +24,7 @@ from config import (
     SHOW_STATUS_BAR,
     TTY_OPTION_EXEC,
     USERNAME,
-    WIZARD_OPTION_EXEC,
+    SETTINGS_OPTION_EXEC,
 )
 from detector import get_session_type
 from greetings import get_greeting
@@ -833,7 +833,7 @@ def _curses_main(
             return None
 
         if key in (ord("w"), ord("W")):
-            return ("Настройки", WIZARD_OPTION_EXEC)
+            return ("Настройки", SETTINGS_OPTION_EXEC)
 
         if key in (curses.KEY_ENTER, 10, 13):
             return sessions[selected_idx]

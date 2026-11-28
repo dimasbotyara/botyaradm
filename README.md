@@ -20,10 +20,11 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 
 - 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`).
 - 🎨 **Clean ASCII `curses` TUI & 25 Color Themes** — renders crisp ASCII box borders, logo, session type badges (`[X11]`, `[Wayland]`, `[TTY]`), live clock, and adaptive layout for both large terminals and classic 80×24 Linux TTYs. Includes 25 built-in themes (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light**, **Pacman (Arch Linux)**, **Catppuccin**, **Dracula**, **Nord**, **Tokyo Night**, **One Dark**, **Monokai Pro**, **Solarized**, **Everforest**, **Kanagawa**, **Rosé Pine**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **Monochrome**) with 256-color and 8-color TTY fallback!
-- 🧙 **Interactive First-Run Setup Wizard** — automatically launches on first run (or anytime via `w` / `--setup`):
+- 🧙 **Interactive First-Run Setup Wizard** — automatically launches on first run (or anytime via `--setup`):
   - **User selection mode**: if multiple human users exist, choose whether to always ask on login or pick a default user (with 1 user, it is selected automatically).
   - **Password prompt**: optionally require system password verification (via PAM / `su`) before showing the session menu.
   - **Live theme preview**: browse all 25 themes with instant live recoloring.
+- ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, user handling, default user and the password prompt in one list — no wizard steps, changes apply and save instantly.
 - 🧹 **Clean Terminal Before & After** — clears the terminal before starting the TUI and cleanly clears it upon exiting or launching a session.
 - 🔍 **Automatic DE/WM Detection** — scans `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, and falls back to 35+ known DE/WM binaries in `PATH` (`KNOWN_SESSIONS`).
 - ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `~/.config/botyaradm/history.json`, placing your most recently and frequently used sessions at the top.
@@ -47,6 +48,7 @@ botyaradm/
 ├── main.py              # 🚪 Entry point, terminal clear & flow orchestration
 ├── menu.py              # 🖥️ Interactive curses TUI (sessions, user picker, password)
 ├── setup_wizard.py      # 🧙 First-run setup wizard with live theme preview
+├── settings_menu.py     # ⚙️ Full settings menu (`w`), instant apply & save
 ├── themes.py            # 🎨 25 color themes (256-color + 8-color TTY fallback)
 ├── auth.py              # 🔐 System user detection & PAM/su password check
 ├── settings.py          # 💾 Persistent settings (~/.config/botyaradm/settings.json)
@@ -98,7 +100,7 @@ Verify system Python works (no virtual environment required):
 python3 --version
 ```
 
-> 💡 On the first launch, `botyaradm` will automatically start the **Setup Wizard** to configure user selection, optional password prompt, and your favorite theme. You can always re-open it later by pressing `w` in the menu or running `python3 ~/.config/botyaradm/main.py --setup`.
+> 💡 On the first launch, `botyaradm` will automatically start the **Setup Wizard** to configure user selection, optional password prompt, and your favorite theme. You can change everything later by pressing `w` in the menu (opens the **Settings** screen), or re-run the wizard with `python3 ~/.config/botyaradm/main.py --setup`.
 
 ---
 
@@ -232,7 +234,7 @@ Or add a convenient alias in your shell config (`fish`: `alias dm="python3 ~/.co
 | `Home` / `End` or `g` / `G` | Jump to first / last item |
 | `PgUp` / `PgDn` | Scroll page up / down |
 | `Enter` | Launch selected DE/WM |
-| `w` | Re-open Setup Wizard (user, password, theme) |
+| `w` | Open the Settings menu (theme, user, password) |
 | `Any key` (during timer) | Cancel auto-launch countdown |
 | `q` / `Esc` / `Ctrl+C` | Exit cleanly into TTY |
 
