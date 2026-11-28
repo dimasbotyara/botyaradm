@@ -34,7 +34,7 @@ def _draw_wizard_box(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 10 or max_x < 28:
-        safe_addstr(stdscr, 0, 0, "botyaradm Setup: terminal too small", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, "botyaradm Setup: терминал слишком мал", attrs["countdown"])
         stdscr.refresh()
         return 1
 

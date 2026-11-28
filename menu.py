@@ -32,6 +32,7 @@ from themes import init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
     decode_escape_sequence,
+    plural_ru,
     safe_addstr,
     truncate,
 )
@@ -171,7 +172,7 @@ def _user_menu_main(
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         if max_y < 10 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "botyaradm: terminal too small", attrs["countdown"])
+            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
             stdscr.refresh()
             visible_items = 1
         else:
@@ -359,7 +360,7 @@ def _password_prompt_main(
         max_y, max_x = stdscr.getmaxyx()
 
         if max_y < 9 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "Password:", attrs["greeting"])
+            safe_addstr(stdscr, 0, 0, "Пароль:", attrs["greeting"])
             stdscr.refresh()
         else:
             box_w = min(64, max_x - 2)
@@ -395,7 +396,7 @@ def _password_prompt_main(
             )
             y += 1
 
-            prompt_prefix = "  Password: "
+            prompt_prefix = "  Пароль: "
             max_stars = max(4, inner_w - len(prompt_prefix) - 2)
             masked = "*" * min(len(password), max_stars)
             if len(password) > max_stars:
@@ -541,7 +542,7 @@ def _draw_ui(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 8 or max_x < 24:
-        safe_addstr(stdscr, 0, 0, "botyaradm: terminal too small", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -595,9 +596,15 @@ def _draw_ui(
     # ─── 2. Строка статуса ─────────────────────────────
     if show_status:
         now_str = datetime.now().strftime("%H:%M:%S")
+        # «Продолжить в TTY» — это не DE/WM, поэтому в счётчике не участвует,
+        # но по-прежнему выбирается цифрой в общем списке.
+        session_count = sum(
+            1 for _name, _cmd in sessions if _cmd != TTY_OPTION_EXEC
+        )
+        plural = plural_ru(session_count, "сессия", "сессии", "сессий")
         status_text = (
-            f" [*] {now_str}  |  User: {username}"
-            f"  |  Sessions: {len(sessions)}"
+            f" [*] {now_str}  |  Пользователь: {username}"
+            f"  |  {session_count} {plural}"
         )
         safe_addstr(stdscr, y, left, truncate(status_text, box_w), attrs["dim"])
         y += 1
@@ -780,7 +787,9 @@ def _curses_main(
     countdown_cancelled_msg = False
     deadline = time.monotonic() + AUTO_SELECT_TIMEOUT if countdown_active else 0.0
 
-    timeout_ms = 100 if countdown_active else -1
+    # Пока идёт обратный отсчёт — перерисовываемся каждые 100 мс, а без него
+    # просыпаемся раз в секунду, чтобы на строке статуса шли живые часы.
+    timeout_ms = 100 if countdown_active else 1000
     stdscr.timeout(timeout_ms)
 
     while True:
@@ -824,7 +833,7 @@ def _curses_main(
         if countdown_active:
             countdown_active = False
             countdown_cancelled_msg = True
-            timeout_ms = -1
+            timeout_ms = 1000
             stdscr.timeout(timeout_ms)
 
         if key == 3:
