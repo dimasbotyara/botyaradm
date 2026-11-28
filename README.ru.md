@@ -19,11 +19,11 @@
 ## ✨ Возможности
 
 - 🧱 **Ноль сторонних зависимостей** — только стандартная библиотека Python (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`).
-- 🎨 **Стильный ASCII TUI на `curses` и 25 тем оформления** — аккуратные ASCII-рамки, логотип, теги типа сессии (`[X11]`, `[Wayland]`, `[TTY]`), часы и адаптивная вёрстка для больших терминалов и классического Linux TTY 80×24. Встроены 25 тем (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light**, **Pacman (Arch Linux)**, **Catppuccin**, **Dracula**, **Nord**, **Tokyo Night**, **One Dark**, **Monokai Pro**, **Solarized**, **Everforest**, **Kanagawa**, **Rosé Pine**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **Monochrome**) с поддержкой 256 цветов и fallback на 8 цветов!
+- 🎨 **Стильный ASCII TUI на `curses` и 39 тем оформления** — аккуратные ASCII-рамки, логотип, теги типа сессии (`[X11]`, `[Wayland]`, `[TTY]`), часы и адаптивная вёрстка для больших терминалов и классического Linux TTY 80×24. Встроены 39 тем (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light/Dark Hard**, **Pacman (Arch Linux)**, **Catppuccin Mocha/Macchiato/Frappé/Latte**, **Dracula**, **Nord**, **Tokyo Night/Storm**, **One Dark/Light**, **Monokai Pro**, **Solarized Dark/Light**, **Everforest**, **Kanagawa/Dragon**, **Rosé Pine/Dawn**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **GitHub Dark**, **Night Owl**, **Palenight**, **Horizon**, **Nightfox**, **Modus Operandi**, **Monochrome**) с поддержкой 256 цветов и fallback на 8 цветов!
 - 🧙 **Мастер настройки при первом запуске (Setup Wizard)** — открывается автоматически при старте (или по флагу `--setup`):
   - **Выбор пользователя**: если в системе больше одного пользователя, спрашивает, выбирать ли его при каждом входе или использовать одного по умолчанию (если пользователь один — выбирается автоматически).
   - **Запрос пароля**: по желанию проверяет системный пароль (через PAM / `su`) перед запуском меню.
-  - **Живой предпросмотр тем**: переключение всех 25 тем в реальном времени прямо при прокрутке.
+  - **Живой предпросмотр тем**: переключение всех 39 тем в реальном времени прямо при прокрутке.
 - ⚙️ **Полноценное меню настроек (`w`)** — клавиша `w` в главном меню открывает список всех настроек (тема, опрос пользователя, пользователь по умолчанию, пароль) без шагов мастера — изменения применяются и сохраняются мгновенно.
 - 🧹 **Очистка терминала до и после работы** — очищает экран перед запуском TUI и после выхода или старта сессии.
 - 🔍 **Автопоиск DE/WM** — сканирует `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, а также проверяет 35+ известных команд из `KNOWN_SESSIONS` в `PATH`.
@@ -49,7 +49,7 @@ botyaradm/
 ├── menu.py              # 🖥️ Интерактивный curses TUI (сессии, выбор юзера, пароль)
 ├── setup_wizard.py      # 🧙 Мастер настройки с живым предпросмотром тем
 ├── settings_menu.py     # ⚙️ Меню настроек (клавиша `w`), мгновенное применение и сохранение
-├── themes.py            # 🎨 25 цветовых тем (256 цветов + 8-цветный TTY fallback)
+├── themes.py            # 🎨 39 цветовых тем (256 цветов + 8-цветный TTY fallback)
 ├── auth.py              # 🔐 Поиск пользователей системы и проверка пароля (PAM/su)
 ├── settings.py          # 💾 Сохранение настроек (~/.config/botyaradm/settings.json)
 ├── tui_utils.py         # 🧹 Очистка терминала и общие утилиты curses

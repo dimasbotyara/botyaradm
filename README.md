@@ -19,11 +19,11 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 ## ✨ Features
 
 - 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`).
-- 🎨 **Clean ASCII `curses` TUI & 25 Color Themes** — renders crisp ASCII box borders, logo, session type badges (`[X11]`, `[Wayland]`, `[TTY]`), live clock, and adaptive layout for both large terminals and classic 80×24 Linux TTYs. Includes 25 built-in themes (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light**, **Pacman (Arch Linux)**, **Catppuccin**, **Dracula**, **Nord**, **Tokyo Night**, **One Dark**, **Monokai Pro**, **Solarized**, **Everforest**, **Kanagawa**, **Rosé Pine**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **Monochrome**) with 256-color and 8-color TTY fallback!
+- 🎨 **Clean ASCII `curses` TUI & 39 Color Themes** — renders crisp ASCII box borders, logo, session type badges (`[X11]`, `[Wayland]`, `[TTY]`), live clock, and adaptive layout for both large terminals and classic 80×24 Linux TTYs. Includes 39 built-in themes (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light/Dark Hard**, **Pacman (Arch Linux)**, **Catppuccin Mocha/Macchiato/Frappé/Latte**, **Dracula**, **Nord**, **Tokyo Night/Storm**, **One Dark/Light**, **Monokai Pro**, **Solarized Dark/Light**, **Everforest**, **Kanagawa/Dragon**, **Rosé Pine/Dawn**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **GitHub Dark**, **Night Owl**, **Palenight**, **Horizon**, **Nightfox**, **Modus Operandi**, **Monochrome**) with 256-color and 8-color TTY fallback!
 - 🧙 **Interactive First-Run Setup Wizard** — automatically launches on first run (or anytime via `--setup`):
   - **User selection mode**: if multiple human users exist, choose whether to always ask on login or pick a default user (with 1 user, it is selected automatically).
   - **Password prompt**: optionally require system password verification (via PAM / `su`) before showing the session menu.
-  - **Live theme preview**: browse all 25 themes with instant live recoloring.
+  - **Live theme preview**: browse all 39 themes with instant live recoloring.
 - ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, user handling, default user and the password prompt in one list — no wizard steps, changes apply and save instantly.
 - 🧹 **Clean Terminal Before & After** — clears the terminal before starting the TUI and cleanly clears it upon exiting or launching a session.
 - 🔍 **Automatic DE/WM Detection** — scans `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, and falls back to 35+ known DE/WM binaries in `PATH` (`KNOWN_SESSIONS`).
@@ -49,7 +49,7 @@ botyaradm/
 ├── menu.py              # 🖥️ Interactive curses TUI (sessions, user picker, password)
 ├── setup_wizard.py      # 🧙 First-run setup wizard with live theme preview
 ├── settings_menu.py     # ⚙️ Full settings menu (`w`), instant apply & save
-├── themes.py            # 🎨 25 color themes (256-color + 8-color TTY fallback)
+├── themes.py            # 🎨 39 color themes (256-color + 8-color TTY fallback)
 ├── auth.py              # 🔐 System user detection & PAM/su password check
 ├── settings.py          # 💾 Persistent settings (~/.config/botyaradm/settings.json)
 ├── tui_utils.py         # 🧹 Terminal clearing & shared curses helpers
