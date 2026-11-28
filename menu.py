@@ -645,8 +645,9 @@ def _draw_ui(
         badge_text, badge_style = (
             _session_badge(exec_cmd) if SHOW_SESSION_TYPE else ("", "dim")
         )
-        last_marker = " *last" if is_last else ""
-        right_meta = f"{badge_text}{last_marker}".strip()
+        # Маркер *last — слева от типа сессии: «*last [X11]», а не «[X11] *last»
+        last_marker = "*last" if is_last else ""
+        right_meta = " ".join(part for part in (last_marker, badge_text) if part)
 
         reserved_right = (len(right_meta) + 2) if right_meta else 1
         name_avail = max(6, inner_w - len(pointer) - len(key_label) - reserved_right)
@@ -672,25 +673,14 @@ def _draw_ui(
                 " " * gap,
                 row_attr,
             )
+            meta_x = left + 1 + len(left_part) + gap
+            if last_marker:
+                safe_addstr(stdscr, y, meta_x, last_marker, attrs["last"])
+                meta_x += len(last_marker)
+                if badge_text:
+                    meta_x += 1  # пробел между *last и бейджем
             if badge_text:
-                badge_x = left + 1 + len(left_part) + gap
-                safe_addstr(stdscr, y, badge_x, badge_text, attrs[badge_style])
-                if last_marker:
-                    safe_addstr(
-                        stdscr,
-                        y,
-                        badge_x + len(badge_text),
-                        last_marker,
-                        attrs["last"],
-                    )
-            elif last_marker:
-                safe_addstr(
-                    stdscr,
-                    y,
-                    left + 1 + len(left_part) + gap,
-                    last_marker.lstrip(),
-                    attrs["last"],
-                )
+                safe_addstr(stdscr, y, meta_x, badge_text, attrs[badge_style])
             safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
 
         safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])

@@ -194,7 +194,7 @@ def _draw_wizard_box(
 
         # Строка 1 превью: выбранный пункт
         p_left1 = " >> [1] Hyprland (Wayland)"
-        p_right1 = "[Wayland] *last "
+        p_right1 = "*last [Wayland] "
         p_gap1 = max(1, inner_w - len(p_left1) - len(p_right1))
         row1 = (p_left1 + (" " * p_gap1) + p_right1)[:inner_w]
         if len(row1) < inner_w:
