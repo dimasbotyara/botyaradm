@@ -5,7 +5,7 @@ setup_wizard.py — Интерактивный мастер первоначал
   1. (Если > 1 пользователя) Всегда ли спрашивать пользователя при запуске
      (и выбор пользователя по умолчанию, если «Нет»; при 1 пользователе — автовыбор)
   2. Запрашивать ли системный пароль при входе
-  3. Выбор цветовой темы оформления (25 тем с мгновенным живым предпросмотром)
+  3. Выбор цветовой темы оформления (39 тем с мгновенным живым предпросмотром)
 """
 
 import curses
@@ -34,7 +34,7 @@ def _draw_wizard_box(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 10 or max_x < 28:
-        safe_addstr(stdscr, 0, 0, "botyaradm Setup: terminal too small", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, "botyaradm Setup: терминал слишком мал", attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -194,7 +194,7 @@ def _draw_wizard_box(
 
         # Строка 1 превью: выбранный пункт
         p_left1 = " >> [1] Hyprland (Wayland)"
-        p_right1 = "[Wayland] *last "
+        p_right1 = "*last [Wayland] "
         p_gap1 = max(1, inner_w - len(p_left1) - len(p_right1))
         row1 = (p_left1 + (" " * p_gap1) + p_right1)[:inner_w]
         if len(row1) < inner_w:
@@ -251,9 +251,18 @@ def _draw_wizard_box(
         safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
         y += 1
     if y < max_y:
-        back_hint = "  [b/Backspace] Назад" if can_go_back else ""
-        quick_hint = "  [1-9] Быстро" if not is_theme_step else "  [PgUp/PgDn] Страница"
-        hints = f" [Up/Down, j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [q/Esc] Выход"
+        back_hint = "  [b] Назад" if can_go_back else ""
+        if is_theme_step:
+            quick_hint = "  [PgUp/PgDn] Стр."
+            quick_hint_short = "  [PgUp/PgDn]"
+        else:
+            quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
+            quick_hint_short = "  [1-9] Быстро"
+        hints = f" [Up/Down,j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+        if len(hints) > box_w:
+            hints = f" [Up/Down] Выбор{quick_hint_short}  [Enter] Далее{back_hint}  [Esc] Выход"
+        if len(hints) > box_w:
+            hints = f" [Up/Down] Выбор  [Enter] Далее{back_hint}  [Esc] Выход"
         safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()

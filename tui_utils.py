@@ -108,3 +108,17 @@ def decode_escape_sequence(
     finally:
         stdscr.nodelay(False)
         stdscr.timeout(timeout_ms)
+
+
+def plural_ru(n: int, one: str, few: str, many: str) -> str:
+    """
+    Возвращает правильную форму русского существительного после числа n:
+    1 сессия, 2 сессии, 5 сессий (с учётом 11-14).
+    """
+    mod10 = n % 10
+    mod100 = n % 100
+    if mod10 == 1 and mod100 != 11:
+        return one
+    if 2 <= mod10 <= 4 and not 12 <= mod100 <= 14:
+        return few
+    return many

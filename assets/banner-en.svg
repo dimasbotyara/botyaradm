@@ -78,7 +78,7 @@
 
       <!-- Selected row -->
       <rect x="0" y="14" width="324" height="24" rx="4" fill="#1d4ed8"/>
-      <text x="8" y="30" fill="#ffffff" font-weight="700">&gt;&gt; [1] Hyprland        [Wayland] *last</text>
+      <text x="8" y="30" font-weight="700"><tspan fill="#ffffff">&gt;&gt; [1] Hyprland        </tspan><tspan fill="#facc15">*last</tspan><tspan fill="#ffffff"> [Wayland]</tspan></text>
 
       <!-- Other rows -->
       <text x="8" y="56" fill="#22d3ee">   [2] XFCE</text>

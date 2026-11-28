@@ -91,4 +91,4 @@ COLOR_ACCENT     = "cyan"
 # ─── Названия специальных пунктов / маркеров ───────────
 TTY_OPTION_NAME    = "Продолжить в TTY"
 TTY_OPTION_EXEC    = "__tty__"         # Маркер выхода в TTY
-WIZARD_OPTION_EXEC = "__wizard__"      # Маркер повторного запуска мастера настройки
+SETTINGS_OPTION_EXEC = "__settings__"   # Маркер открытия меню настроек (клавиша `w`)

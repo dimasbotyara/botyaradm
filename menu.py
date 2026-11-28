@@ -24,7 +24,7 @@ from config import (
     SHOW_STATUS_BAR,
     TTY_OPTION_EXEC,
     USERNAME,
-    WIZARD_OPTION_EXEC,
+    SETTINGS_OPTION_EXEC,
 )
 from detector import get_session_type
 from greetings import get_greeting
@@ -32,6 +32,7 @@ from themes import init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
     decode_escape_sequence,
+    plural_ru,
     safe_addstr,
     truncate,
 )
@@ -171,7 +172,7 @@ def _user_menu_main(
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         if max_y < 10 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "botyaradm: terminal too small", attrs["countdown"])
+            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
             stdscr.refresh()
             visible_items = 1
         else:
@@ -267,7 +268,7 @@ def _user_menu_main(
                 safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
                 y += 1
             if y < max_y:
-                hints = " [Up/Down, j/k] Выбор  [1-9] Быстро  [Enter] Далее  [q/Esc] TTY"
+                hints = " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY"
                 safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
@@ -302,6 +303,10 @@ def _user_menu_main(
             selected_idx = 0
         elif key in (curses.KEY_END, ord("G")):
             selected_idx = len(users) - 1
+        elif key == curses.KEY_PPAGE:
+            selected_idx = max(0, selected_idx - visible_items)
+        elif key == curses.KEY_NPAGE:
+            selected_idx = min(len(users) - 1, selected_idx + visible_items)
 
         if selected_idx < scroll_offset:
             scroll_offset = selected_idx
@@ -359,7 +364,7 @@ def _password_prompt_main(
         max_y, max_x = stdscr.getmaxyx()
 
         if max_y < 9 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "Password:", attrs["greeting"])
+            safe_addstr(stdscr, 0, 0, "Пароль:", attrs["greeting"])
             stdscr.refresh()
         else:
             box_w = min(64, max_x - 2)
@@ -395,7 +400,7 @@ def _password_prompt_main(
             )
             y += 1
 
-            prompt_prefix = "  Password: "
+            prompt_prefix = "  Пароль: "
             max_stars = max(4, inner_w - len(prompt_prefix) - 2)
             masked = "*" * min(len(password), max_stars)
             if len(password) > max_stars:
@@ -541,7 +546,7 @@ def _draw_ui(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 8 or max_x < 24:
-        safe_addstr(stdscr, 0, 0, "botyaradm: terminal too small", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -595,9 +600,15 @@ def _draw_ui(
     # ─── 2. Строка статуса ─────────────────────────────
     if show_status:
         now_str = datetime.now().strftime("%H:%M:%S")
+        # «Продолжить в TTY» — это не DE/WM, поэтому в счётчике не участвует,
+        # но по-прежнему выбирается цифрой в общем списке.
+        session_count = sum(
+            1 for _name, _cmd in sessions if _cmd != TTY_OPTION_EXEC
+        )
+        plural = plural_ru(session_count, "сессия", "сессии", "сессий")
         status_text = (
-            f" [*] {now_str}  |  User: {username}"
-            f"  |  Sessions: {len(sessions)}"
+            f" [*] {now_str}  |  Пользователь: {username}"
+            f"  |  {session_count} {plural}"
         )
         safe_addstr(stdscr, y, left, truncate(status_text, box_w), attrs["dim"])
         y += 1
@@ -638,8 +649,9 @@ def _draw_ui(
         badge_text, badge_style = (
             _session_badge(exec_cmd) if SHOW_SESSION_TYPE else ("", "dim")
         )
-        last_marker = " *last" if is_last else ""
-        right_meta = f"{badge_text}{last_marker}".strip()
+        # Маркер *last — слева от типа сессии: «*last [X11]», а не «[X11] *last»
+        last_marker = "*last" if is_last else ""
+        right_meta = " ".join(part for part in (last_marker, badge_text) if part)
 
         reserved_right = (len(right_meta) + 2) if right_meta else 1
         name_avail = max(6, inner_w - len(pointer) - len(key_label) - reserved_right)
@@ -665,25 +677,14 @@ def _draw_ui(
                 " " * gap,
                 row_attr,
             )
+            meta_x = left + 1 + len(left_part) + gap
+            if last_marker:
+                safe_addstr(stdscr, y, meta_x, last_marker, attrs["last"])
+                meta_x += len(last_marker)
+                if badge_text:
+                    meta_x += 1  # пробел между *last и бейджем
             if badge_text:
-                badge_x = left + 1 + len(left_part) + gap
-                safe_addstr(stdscr, y, badge_x, badge_text, attrs[badge_style])
-                if last_marker:
-                    safe_addstr(
-                        stdscr,
-                        y,
-                        badge_x + len(badge_text),
-                        last_marker,
-                        attrs["last"],
-                    )
-            elif last_marker:
-                safe_addstr(
-                    stdscr,
-                    y,
-                    left + 1 + len(left_part) + gap,
-                    last_marker.lstrip(),
-                    attrs["last"],
-                )
+                safe_addstr(stdscr, y, meta_x, badge_text, attrs[badge_style])
             safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
 
         safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
@@ -741,7 +742,7 @@ def _draw_ui(
         safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
         y += 1
     if y < max_y:
-        hints = " [Up/Down, j/k] Выбор  [1-9] Старт  [Enter] OK  [w] Настройки  [q] TTY"
+        hints = " [Up/Down,j/k] Выбор [PgUp/PgDn] Стр. [1-9] Старт [w] Настройки [q] TTY"
         if box_w < 70:
             hints = " [Up/Down] Выбор  [1-9] Старт  [w] Настройки  [q] TTY"
         safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
@@ -780,7 +781,9 @@ def _curses_main(
     countdown_cancelled_msg = False
     deadline = time.monotonic() + AUTO_SELECT_TIMEOUT if countdown_active else 0.0
 
-    timeout_ms = 100 if countdown_active else -1
+    # Пока идёт обратный отсчёт — перерисовываемся каждые 100 мс, а без него
+    # просыпаемся раз в секунду, чтобы на строке статуса шли живые часы.
+    timeout_ms = 100 if countdown_active else 1000
     stdscr.timeout(timeout_ms)
 
     while True:
@@ -824,7 +827,7 @@ def _curses_main(
         if countdown_active:
             countdown_active = False
             countdown_cancelled_msg = True
-            timeout_ms = -1
+            timeout_ms = 1000
             stdscr.timeout(timeout_ms)
 
         if key == 3:
@@ -834,7 +837,7 @@ def _curses_main(
             return None
 
         if key in (ord("w"), ord("W")):
-            return ("Настройки", WIZARD_OPTION_EXEC)
+            return ("Настройки", SETTINGS_OPTION_EXEC)
 
         if key in (curses.KEY_ENTER, 10, 13):
             return sessions[selected_idx]

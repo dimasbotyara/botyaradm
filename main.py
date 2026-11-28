@@ -34,13 +34,14 @@ def main(argv: list[str] | None = None) -> None:
             CLEAR_TERMINAL,
             DEFAULT_THEME,
             TTY_OPTION_EXEC,
-            WIZARD_OPTION_EXEC,
+            SETTINGS_OPTION_EXEC,
         )
         from detector import detect_sessions
         from history import get_last_used, sort_sessions
         from launcher import launch
         from menu import show_menu, show_password_prompt, show_user_menu
         from settings import is_setup_completed, load_settings
+        from settings_menu import run_settings_menu
         from setup_wizard import run_setup_wizard
         from themes import reset_tty_palette
         from tui_utils import clear_terminal
@@ -153,15 +154,13 @@ def main(argv: list[str] | None = None) -> None:
 
             display_name, exec_cmd = result
 
-            if exec_cmd == WIZARD_OPTION_EXEC:
-                updated = run_setup_wizard(users, user_settings)
-                if updated is not None:
-                    user_settings = updated
-                    theme_id = str(user_settings.get("theme", DEFAULT_THEME))
-                    if len(users) > 1 and not user_settings.get("ask_user_always"):
-                        cand = str(user_settings.get("default_user", selected_user))
-                        if cand in users:
-                            selected_user = cand
+            if exec_cmd == SETTINGS_OPTION_EXEC:
+                # [w] — полноценное меню настроек (не мастер настройки).
+                # Изменения уже сохранены в settings.json внутри меню.
+                # Пользователь по умолчанию применится при следующем запуске;
+                # текущая сессия остаётся под выбранным при старте пользователем.
+                user_settings = run_settings_menu(users, user_settings)
+                theme_id = str(user_settings.get("theme", DEFAULT_THEME))
                 continue
 
             break
