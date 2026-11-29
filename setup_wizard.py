@@ -10,10 +10,14 @@ setup_wizard.py — Интерактивный мастер первоначал
 
 import curses
 import locale
+import time
 from typing import Any
 
+from config import LAST_MARKER
 from settings import default_settings, save_settings
 from themes import THEME_ORDER, THEMES, get_theme, init_theme_colors, reset_tty_palette
+
+THEME_PREVIEW_DEBOUNCE_SEC = 0.15
 from tui_utils import (
     decode_escape_sequence,
     format_heading_pointer,
@@ -241,7 +245,7 @@ def _draw_wizard_box(
 
         # Строка 1 превью: выбранный пункт
         p_left1 = f"{format_pointer(pointer_style, True)}[1] Hyprland (Wayland)"
-        p_right1 = "*last [Wayland] "
+        p_right1 = f"{LAST_MARKER} [Wayland] "
         p_gap1 = max(1, inner_w - len(p_left1) - len(p_right1))
         row1 = (p_left1 + (" " * p_gap1) + p_right1)[:inner_w]
         if len(row1) < inner_w:
@@ -348,13 +352,20 @@ def _prompt_step(
     active_theme = THEMES[THEME_ORDER[selected_idx]].id if is_theme_step else theme_id
     attrs = init_theme_colors(active_theme, stdscr)
     applied_theme = active_theme
+    preview_pending_until: float | None = None
     stdscr.timeout(-1)
 
     while True:
-        preview_id = THEME_ORDER[selected_idx] if is_theme_step else None
-        if is_theme_step and preview_id != applied_theme:
-            attrs = init_theme_colors(preview_id, stdscr)
-            applied_theme = preview_id
+        desired_theme = THEME_ORDER[selected_idx] if is_theme_step else None
+        if is_theme_step and preview_pending_until is not None:
+            if time.monotonic() >= preview_pending_until:
+                if desired_theme != applied_theme:
+                    attrs = init_theme_colors(desired_theme, stdscr)
+                    applied_theme = desired_theme
+                preview_pending_until = None
+                stdscr.timeout(-1)
+
+        preview_id = applied_theme if is_theme_step else None
 
         visible_items = _draw_wizard_box(
             stdscr=stdscr,
@@ -378,11 +389,15 @@ def _prompt_step(
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
+
         if key == curses.KEY_RESIZE:
             continue
 
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            cur_timeout = 30 if preview_pending_until is not None else -1
+            key = decode_escape_sequence(stdscr, cur_timeout)
             if key == curses.ERR:
                 continue
 
@@ -390,6 +405,7 @@ def _prompt_step(
             raise KeyboardInterrupt
 
         if key in (ord("q"), ord("Q"), 27):
+            stdscr.timeout(-1)
             return ("cancel", 0)
 
         if can_go_back and key in (
@@ -399,9 +415,11 @@ def _prompt_step(
             ord("b"),
             ord("B"),
         ):
+            stdscr.timeout(-1)
             return ("back", 0)
 
         if key in (curses.KEY_ENTER, 10, 13):
+            stdscr.timeout(-1)
             return ("ok", selected_idx)
 
         if not is_theme_step:
@@ -412,6 +430,7 @@ def _prompt_step(
             elif key == ord("0") and len(items) >= 10:
                 return ("ok", 9)
 
+        prev_idx = selected_idx
         if key in (curses.KEY_UP, ord("k"), ord("K")):
             selected_idx = (selected_idx - 1) % len(items)
         elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
@@ -424,6 +443,10 @@ def _prompt_step(
             selected_idx = max(0, selected_idx - visible_items)
         elif key == curses.KEY_NPAGE:
             selected_idx = min(len(items) - 1, selected_idx + visible_items)
+
+        if is_theme_step and selected_idx != prev_idx:
+            preview_pending_until = time.monotonic() + THEME_PREVIEW_DEBOUNCE_SEC
+            stdscr.timeout(30)
 
         if selected_idx < scroll_offset:
             scroll_offset = selected_idx
