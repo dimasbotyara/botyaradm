@@ -14,8 +14,11 @@ import curses
 import os
 import random
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+
+from i18n import get_language, tr
 
 _KDGETMODE = 0x4B3B
 _KD_TEXT_MODES = (0x00, 0x02, 0x03)  # KD_TEXT, KD_TEXT0, KD_TEXT1
@@ -1659,22 +1662,40 @@ def is_light_theme(theme_id: str) -> bool:
     return theme_id in LIGHT_THEME_IDS
 
 
-# ─── Спецификации тем (конкретная тема или «случайная») ─
-# Спецификация (spec) — строка, которую можно сохранить в расписании:
-#   ""                          — не задана (используется основная тема)
+# ─── Спецификации тем (конкретная тема, «случайная» или тема приложения) ─
+# Спецификация (spec) — строка, которую можно сохранить в настройках/расписании:
+#   ""                          — не задана (в расписании: оставить тему предыдущего часа)
+#   "app_theme"                 — в расписании: использовать установленную тему приложения
 #   "<theme_id>"                — конкретная тема, напр. "catppuccin_mocha"
-#   "random"                    — случайная из всех тем
+#   "random"                    — случайная из всех (нескрытых) тем
 #   "random_light"              — случайная только из светлых
 #   "random_dark"               — случайная только из тёмных
 #   "random_family:<fam>"       — случайная из семейства (напр. catppuccin)
 #   "random_family_light:<fam>" — случайная светлая из семейства
 #   "random_family_dark:<fam>"  — случайная тёмная из семейства
+APP_THEME_SPEC = "app_theme"
 RANDOM_ANY = "random"
 RANDOM_LIGHT = "random_light"
 RANDOM_DARK = "random_dark"
 _FAMILY_PREFIX = "random_family:"
 _FAMILY_LIGHT_PREFIX = "random_family_light:"
 _FAMILY_DARK_PREFIX = "random_family_dark:"
+
+# ─── Правила скрытия тем (hidden_themes) ───────────────
+# В списке hidden_themes можно комбинировать групповые фильтры и конкретные ID:
+#   "hide_light"                 — скрыть все светлые темы
+#   "hide_dark"                  — скрыть все тёмные темы
+#   "hide_random"                — скрыть пункты «Случайная...» из выбора тем
+#   "hide_family:<fam>"          — скрыть всё семейство
+#   "hide_family_light:<fam>"    — скрыть светлые темы семейства
+#   "hide_family_dark:<fam>"     — скрыть тёмные темы семейства
+#   "<theme_id>"                 — скрыть конкретную тему
+HIDE_LIGHT = "hide_light"
+HIDE_DARK = "hide_dark"
+HIDE_RANDOM = "hide_random"
+_HIDE_FAMILY_PREFIX = "hide_family:"
+_HIDE_FAMILY_LIGHT_PREFIX = "hide_family_light:"
+_HIDE_FAMILY_DARK_PREFIX = "hide_family_dark:"
 
 
 def _family_pool(family: str, variant: str) -> list[str]:
@@ -1687,26 +1708,226 @@ def _family_pool(family: str, variant: str) -> list[str]:
     return list(members)
 
 
-def random_spec_pool(spec: str) -> list[str] | None:
+def is_valid_hidden_theme_rule(rule: str) -> bool:
+    """True, если строка является корректным правилом скрытия тем."""
+    if not isinstance(rule, str) or not rule:
+        return False
+    if rule in (HIDE_LIGHT, HIDE_DARK, HIDE_RANDOM):
+        return True
+    if rule in THEMES:
+        return True
+    for prefix, variant in (
+        (_HIDE_FAMILY_LIGHT_PREFIX, "light"),
+        (_HIDE_FAMILY_DARK_PREFIX, "dark"),
+        (_HIDE_FAMILY_PREFIX, "any"),
+    ):
+        if rule.startswith(prefix):
+            fam = rule[len(prefix):]
+            return len(_family_pool(fam, variant)) > 0
+    return False
+
+
+def expand_hidden_theme_rule(rule: str) -> set[str]:
+    """Возвращает множество конкретных theme_id, скрываемых одним правилом."""
+    if rule == HIDE_LIGHT:
+        return set(LIGHT_THEME_IDS)
+    if rule == HIDE_DARK:
+        return set(DARK_THEME_IDS)
+    if rule == HIDE_RANDOM:
+        return set()
+    if rule in THEMES:
+        return {rule}
+    for prefix, variant in (
+        (_HIDE_FAMILY_LIGHT_PREFIX, "light"),
+        (_HIDE_FAMILY_DARK_PREFIX, "dark"),
+        (_HIDE_FAMILY_PREFIX, "any"),
+    ):
+        if rule.startswith(prefix):
+            return set(_family_pool(rule[len(prefix):], variant))
+    return set()
+
+
+def resolve_hidden_theme_ids(hidden_rules: Iterable[str] | None) -> set[str]:
+    """Объединяет все правила скрытия в множество скрытых конкретных theme_id."""
+    if not hidden_rules:
+        return set()
+    hidden: set[str] = set()
+    for rule in hidden_rules:
+        if isinstance(rule, str):
+            hidden.update(expand_hidden_theme_rule(rule))
+    return hidden
+
+
+def get_visible_theme_ids(hidden_rules: Iterable[str] | None = None) -> list[str]:
+    """
+    Возвращает список видимых (не скрытых) конкретных theme_id в каталожном порядке.
+    Если скрыты вообще все темы (напр., из повреждённого JSON) — возвращает весь каталог.
+    """
+    hidden = resolve_hidden_theme_ids(hidden_rules)
+    if not hidden or len(hidden) >= len(THEME_ORDER):
+        return list(THEME_ORDER)
+    return [tid for tid in THEME_ORDER if tid not in hidden]
+
+
+def are_random_themes_hidden(hidden_rules: Iterable[str] | None = None) -> bool:
+    """True, если пользователь скрыл пункты случайных тем в выборе тем."""
+    return bool(hidden_rules and HIDE_RANDOM in hidden_rules)
+
+
+def is_rule_covered_by_others(rule: str, active_rules: set[str]) -> bool:
+    """
+    True, если правило не отмечено напрямую, но все его конкретные темы
+    уже скрыты другими активными правилами (для подсказки «Через фильтр»).
+    """
+    if rule in active_rules or rule == HIDE_RANDOM:
+        return False
+    target = expand_hidden_theme_rule(rule)
+    if not target:
+        return False
+    other_hidden = resolve_hidden_theme_ids(active_rules)
+    return target.issubset(other_hidden)
+
+
+# Английские описания всех 39 тем (для переключения языка на English).
+_THEME_DESCRIPTIONS_EN: dict[str, str] = {
+    "botyaradm_classic": "Signature sky cyan and deep blue",
+    "pacman": "Arch Blue (#1793D1) and Pacman yellow",
+    "ayu_dark": "Golden amber, turquoise and warm cream",
+    "ayu_mirage": "Soft amber, mint and deep sea blue",
+    "ayu_light": "Light paper, amber accent and cobalt",
+    "gruvbox_dark": "Warm retro orange, mustard and aqua",
+    "gruvbox_material": "Calm terracotta, sage and warm sand",
+    "gruvbox_light": "Light parchment, ochre and forest green",
+    "catppuccin_mocha": "Pastel mauve, sapphire and warm peach",
+    "catppuccin_macchiato": "Soft teal, flamingo pink and gentle blue",
+    "dracula": "Purple, neon pink and icy cyan",
+    "nord": "Arctic ice, aurora and Nordic blue",
+    "tokyo_night": "Tokyo night: neon blue, purple and cyan",
+    "one_dark": "Atom/VSCode classic: sky blue, sage and coral",
+    "monokai_pro": "Vibrant magenta, lime and lemon gold",
+    "solarized_dark": "Precision Solarized: cyan, blue and ochre",
+    "everforest": "Cozy pine forest, moss and warm amber",
+    "kanagawa": "Great Wave: deep navy, gold and sakura",
+    "rose_pine": "Soft rose, iris, foam and muted gold",
+    "synthwave84": "80s retrowave: hot pink, laser cyan and sunset",
+    "cyberpunk": "Night City: acid yellow, cyber cyan and neon pink",
+    "matrix": "Phosphor green terminal from The Matrix",
+    "oxocarbon": "IBM Carbon: ultra-contrast cyan, cobalt and fuchsia",
+    "amber_crt": "Vintage 80s amber CRT monitor",
+    "monochrome": "Crisp black-and-white minimalism",
+    "catppuccin_frappe": "Pastel mocha-latte, lavender and flamingo pink",
+    "catppuccin_latte": "Light pastel, mint lavender and warm cream",
+    "tokyo_night_storm": "Stormy indigo, neon cyan and electric blue",
+    "gruvbox_dark_hard": "Dark parchment, burnt orange and forest green",
+    "one_light": "Atom light paper, cobalt and signal red",
+    "solarized_light": "Warm ivory, blue accent and olive green",
+    "github_dark": "Night graphite, #58a6ff blue and success green",
+    "night_owl": "Deep ocean, aquamarine and warm amber",
+    "palenight": "Material indigo, lavender and fuchsia",
+    "horizon": "Sunset coral, warm orange sun and turquoise horizon",
+    "nightfox": "Fox indigo, icy cyan and warm fuchsia",
+    "rose_pine_dawn": "Morning rose, gold and pine mist",
+    "kanagawa_dragon": "Dragon grove, crimson ochre and indigo wave",
+    "modus_operandi": "High contrast: pure black on crisp white",
+}
+
+
+def get_theme_description(theme_id: str, lang: str | None = None) -> str:
+    """Возвращает локализованное описание темы."""
+    active = lang if lang in ("ru", "en") else get_language()
+    if active == "en" and theme_id in _THEME_DESCRIPTIONS_EN:
+        return _THEME_DESCRIPTIONS_EN[theme_id]
+    theme = THEMES.get(theme_id)
+    return theme.description if theme else ""
+
+
+def build_hidden_theme_options() -> list[tuple[str, str, str]]:
+    """
+    Список пунктов для экрана «Скрывать темы»: (rule_id, название, описание).
+    Сначала групповые фильтры (как у случайных тем), затем все конкретные темы.
+    """
+    options: list[tuple[str, str, str]] = [
+        (HIDE_LIGHT, tr("th_hide_light"), tr("th_hide_light_desc", count=len(LIGHT_THEME_IDS))),
+        (HIDE_DARK, tr("th_hide_dark"), tr("th_hide_dark_desc", count=len(DARK_THEME_IDS))),
+        (HIDE_RANDOM, tr("th_hide_random"), tr("th_hide_random_desc")),
+    ]
+    for family, members in THEME_FAMILIES.items():
+        fname = THEME_FAMILY_NAMES.get(family, family)
+        options.append((
+            _HIDE_FAMILY_PREFIX + family,
+            tr("th_hide_family", family=fname),
+            tr("th_hide_family_desc", count=len(members), family=fname),
+        ))
+        light = _family_pool(family, "light")
+        if light:
+            options.append((
+                _HIDE_FAMILY_LIGHT_PREFIX + family,
+                tr("th_hide_family_light", family=fname),
+                tr("th_hide_family_light_desc", family=fname, count=len(light)),
+            ))
+        dark = _family_pool(family, "dark")
+        if dark:
+            options.append((
+                _HIDE_FAMILY_DARK_PREFIX + family,
+                tr("th_hide_family_dark", family=fname),
+                tr("th_hide_family_dark_desc", family=fname, count=len(dark)),
+            ))
+    for tid in THEME_ORDER:
+        theme = THEMES[tid]
+        tone = tr("th_tone_light") if is_light_theme(tid) else tr("th_tone_dark")
+        options.append((tid, theme.name, f"{tone} · {get_theme_description(tid)}"))
+    return options
+
+
+def format_hidden_themes_summary(hidden_rules: Iterable[str] | None) -> str:
+    """Короткая сводка скрытых тем для строки в меню настроек."""
+    rules = list(hidden_rules) if hidden_rules else []
+    if not rules:
+        return tr("all_shown")
+    hidden_count = len(resolve_hidden_theme_ids(rules))
+    hide_rand = are_random_themes_hidden(rules)
+    if hidden_count > 0 and hide_rand:
+        return tr("hidden_n_plus_rand", n=hidden_count)
+    if hide_rand:
+        return tr("hidden_rand_only")
+    if hidden_count > 0:
+        return tr("hidden_n_of_m", n=hidden_count, m=len(THEME_ORDER))
+    return tr("all_shown")
+
+
+def random_spec_pool(
+    spec: str,
+    hidden_themes: Iterable[str] | None = None,
+) -> list[str] | None:
     """
     Возвращает список тем-кандидатов для случайной спецификации.
     Если spec — не случайная спецификация, возвращает None.
     Для неизвестного семейства возвращает пустой список.
+    Учитывает hidden_themes (исключает скрытые темы из пула).
     """
+    base_pool: list[str] | None = None
     if spec == RANDOM_ANY:
-        return list(THEME_ORDER)
-    if spec == RANDOM_LIGHT:
-        return list(LIGHT_THEME_IDS)
-    if spec == RANDOM_DARK:
-        return list(DARK_THEME_IDS)
-    for prefix, variant in (
-        (_FAMILY_LIGHT_PREFIX, "light"),
-        (_FAMILY_DARK_PREFIX, "dark"),
-        (_FAMILY_PREFIX, "any"),
-    ):
-        if spec.startswith(prefix):
-            return _family_pool(spec[len(prefix):], variant)
-    return None
+        base_pool = list(THEME_ORDER)
+    elif spec == RANDOM_LIGHT:
+        base_pool = list(LIGHT_THEME_IDS)
+    elif spec == RANDOM_DARK:
+        base_pool = list(DARK_THEME_IDS)
+    else:
+        for prefix, variant in (
+            (_FAMILY_LIGHT_PREFIX, "light"),
+            (_FAMILY_DARK_PREFIX, "dark"),
+            (_FAMILY_PREFIX, "any"),
+        ):
+            if spec.startswith(prefix):
+                base_pool = _family_pool(spec[len(prefix):], variant)
+                break
+    if base_pool is None:
+        return None
+    if hidden_themes:
+        hidden_ids = resolve_hidden_theme_ids(hidden_themes)
+        if hidden_ids and len(hidden_ids) < len(THEME_ORDER):
+            return [tid for tid in base_pool if tid not in hidden_ids]
+    return base_pool
 
 
 def is_valid_theme_spec(spec: str) -> bool:
@@ -1719,80 +1940,126 @@ def is_valid_theme_spec(spec: str) -> bool:
     return pool is not None and len(pool) > 0
 
 
+def is_valid_schedule_spec(spec: str) -> bool:
+    """True для корректной спецификации часа в расписании тем (включая app_theme)."""
+    return spec == APP_THEME_SPEC or is_valid_theme_spec(spec)
+
+
 def theme_spec_name(spec: str) -> str:
     """Короткое отображаемое имя спецификации темы (для строк меню)."""
     if not spec:
-        return "Без изменений"
+        return tr("th_spec_unset")
+    if spec == APP_THEME_SPEC:
+        return tr("th_spec_app")
     if spec in THEMES:
         return THEMES[spec].name
     if spec == RANDOM_ANY:
-        return "Случайная тема"
+        return tr("th_spec_random")
     if spec == RANDOM_LIGHT:
-        return "Случайная (светлая)"
+        return tr("th_spec_random_light")
     if spec == RANDOM_DARK:
-        return "Случайная (тёмная)"
-    for prefix, template in (
-        (_FAMILY_LIGHT_PREFIX, "Случайная светлая: {}"),
-        (_FAMILY_DARK_PREFIX, "Случайная тёмная: {}"),
-        (_FAMILY_PREFIX, "Случайная: {}"),
+        return tr("th_spec_random_dark")
+    for prefix, key in (
+        (_FAMILY_LIGHT_PREFIX, "th_spec_random_family_light"),
+        (_FAMILY_DARK_PREFIX, "th_spec_random_family_dark"),
+        (_FAMILY_PREFIX, "th_spec_random_family"),
     ):
         if spec.startswith(prefix):
             fam = spec[len(prefix):]
-            return template.format(THEME_FAMILY_NAMES.get(fam, fam))
+            return tr(key, family=THEME_FAMILY_NAMES.get(fam, fam))
     return spec
 
 
-def build_random_theme_options() -> list[tuple[str, str, str]]:
+def build_random_theme_options(
+    hidden_themes: Iterable[str] | None = None,
+) -> list[tuple[str, str, str]]:
     """
     Список случайных спецификаций для меню выбора: (spec, имя, описание).
-    Варианты семейства light/dark добавляются, только если в семействе
-    действительно есть светлые/тёмные темы.
+    Учитывает hidden_themes: пустые пулы пропускаются, а при правиле
+    hide_random возвращается пустой список.
     """
-    options: list[tuple[str, str, str]] = [
-        (RANDOM_ANY, "Случайная тема", f"Любая из {len(THEME_ORDER)} тем · каждый час новая"),
-        (RANDOM_LIGHT, "Случайная (только светлые)", f"Из {len(LIGHT_THEME_IDS)} светлых тем"),
-        (RANDOM_DARK, "Случайная (только тёмные)", f"Из {len(DARK_THEME_IDS)} тёмных тем"),
-    ]
-    for family, members in THEME_FAMILIES.items():
-        fname = THEME_FAMILY_NAMES.get(family, family)
+    if are_random_themes_hidden(hidden_themes):
+        return []
+
+    options: list[tuple[str, str, str]] = []
+
+    any_pool = random_spec_pool(RANDOM_ANY, hidden_themes) or []
+    if any_pool:
         options.append((
-            _FAMILY_PREFIX + family,
-            f"Случайная: {fname}",
-            f"Любая из {len(members)} тем семейства {fname}",
+            RANDOM_ANY,
+            tr("th_spec_random"),
+            tr("th_spec_random_desc", count=len(any_pool)),
         ))
-        light = _family_pool(family, "light")
+
+    light_pool = random_spec_pool(RANDOM_LIGHT, hidden_themes) or []
+    if light_pool:
+        options.append((
+            RANDOM_LIGHT,
+            tr("th_spec_random_light_opt"),
+            tr("th_spec_random_light_desc", count=len(light_pool)),
+        ))
+
+    dark_pool = random_spec_pool(RANDOM_DARK, hidden_themes) or []
+    if dark_pool:
+        options.append((
+            RANDOM_DARK,
+            tr("th_spec_random_dark_opt"),
+            tr("th_spec_random_dark_desc", count=len(dark_pool)),
+        ))
+
+    for family in THEME_FAMILIES:
+        fname = THEME_FAMILY_NAMES.get(family, family)
+        fam_pool = random_spec_pool(_FAMILY_PREFIX + family, hidden_themes) or []
+        if fam_pool:
+            options.append((
+                _FAMILY_PREFIX + family,
+                tr("th_spec_random_family", family=fname),
+                tr("th_spec_random_family_desc", count=len(fam_pool), family=fname),
+            ))
+        light = random_spec_pool(_FAMILY_LIGHT_PREFIX + family, hidden_themes) or []
         if light:
             options.append((
                 _FAMILY_LIGHT_PREFIX + family,
-                f"Случайная светлая: {fname}",
-                f"Светлые темы семейства {fname}",
+                tr("th_spec_random_family_light", family=fname),
+                tr("th_spec_random_family_light_desc", family=fname, count=len(light)),
             ))
-        dark = _family_pool(family, "dark")
+        dark = random_spec_pool(_FAMILY_DARK_PREFIX + family, hidden_themes) or []
         if dark:
             options.append((
                 _FAMILY_DARK_PREFIX + family,
-                f"Случайная тёмная: {fname}",
-                f"Тёмные темы семейства {fname}",
+                tr("th_spec_random_family_dark", family=fname),
+                tr("th_spec_random_family_dark_desc", family=fname, count=len(dark)),
             ))
     return options
 
 
-def resolve_theme_spec(spec: str, now: datetime | None = None) -> str:
+def resolve_theme_spec(
+    spec: str,
+    now: datetime | None = None,
+    hidden_themes: Iterable[str] | None = None,
+) -> str:
     """
     Разрешает спецификацию в конкретный theme_id.
 
     Случайные спецификации выбирают тему детерминированно по сиду
     «текущая дата + час + спецификация»: в течение часа тема стабильна
     (меню перерисовывается каждую секунду), а с новым часом/днём меняется.
+    Если скрытые темы опустошили пул случайной спецификации — выбирает из
+    оставшихся видимых тем.
     """
     if spec in THEMES:
         return spec
-    pool = random_spec_pool(spec)
-    if not pool:
+    if random_spec_pool(spec) is not None:
+        pool = random_spec_pool(spec, hidden_themes) or []
+        if not pool:
+            pool = get_visible_theme_ids(hidden_themes)
+        now = now if now is not None else datetime.now()
+        seed = f"{now:%Y-%m-%d}|{now.hour}|{spec}"
+        return random.Random(seed).choice(sorted(pool))
+    visible = get_visible_theme_ids(hidden_themes)
+    if "botyaradm_classic" in visible:
         return "botyaradm_classic"
-    now = now if now is not None else datetime.now()
-    seed = f"{now:%Y-%m-%d}|{now.hour}|{spec}"
-    return random.Random(seed).choice(sorted(pool))
+    return visible[0]
 
 
 def resolve_schedule_for_hour(
@@ -1800,25 +2067,30 @@ def resolve_schedule_for_hour(
     hour: int,
     now: datetime | None = None,
     fallback: str | None = None,
+    hidden_themes: Iterable[str] | None = None,
 ) -> str | None:
     """
     Разрешает тему для часа `hour` по расписанию с наследованием.
 
     Час без назначения («Без изменений») берёт тему ближайшего предыдущего
-    назначенного часа (по кругу через полночь: 0 → 23 → 22 → …). Случайная
-    тема разрешается с привязкой к часу назначения, поэтому унаследованный
-    час показывает ровно ту же тему, что и исходный час, а не новую случайную.
+    назначенного часа (по кругу через полночь: 0 → 23 → 22 → …).
+    Спецификация APP_THEME_SPEC («Установленная тема в приложении») прерывает
+    наследование и возвращает fallback (основную тему приложения).
+    Случайная тема разрешается с привязкой к часу назначения, поэтому
+    унаследованный час показывает ровно ту же тему, что и исходный час.
 
-    fallback — тема, если ни один час не назначен (обычно основная тема).
+    fallback — тема, если ни один час не назначен или задана тема приложения.
     """
     now = now if now is not None else datetime.now()
     if isinstance(schedule, dict) and schedule:
         for offset in range(24):
             h = (hour - offset) % 24
             spec = schedule.get(str(h))
+            if spec == APP_THEME_SPEC:
+                return fallback
             if spec and isinstance(spec, str) and is_valid_theme_spec(spec):
                 anchor = now.replace(hour=h, minute=0, second=0, microsecond=0)
-                return resolve_theme_spec(spec, anchor)
+                return resolve_theme_spec(spec, anchor, hidden_themes=hidden_themes)
     return fallback
 
 
@@ -1828,8 +2100,8 @@ def get_scheduled_theme_id(
 ) -> str | None:
     """
     Возвращает theme_id из расписания для текущего часа (с наследованием
-    от предыдущего назначенного часа). None — если расписание выключено
-    или ни один час не назначен.
+    от предыдущего назначенного часа). None — если расписание выключено,
+    ни один час не назначен, или для часа выбрана «Установленная тема в приложении».
     """
     if not settings.get("theme_schedule_enabled", False):
         return None
@@ -1837,7 +2109,14 @@ def get_scheduled_theme_id(
     if not isinstance(schedule, dict):
         return None
     now = now if now is not None else datetime.now()
-    return resolve_schedule_for_hour(schedule, now.hour, now, fallback=None)
+    hidden_themes = settings.get("hidden_themes")
+    return resolve_schedule_for_hour(
+        schedule,
+        now.hour,
+        now,
+        fallback=None,
+        hidden_themes=hidden_themes,
+    )
 
 
 def effective_theme_id(settings: dict, now: datetime | None = None) -> str:
@@ -1845,29 +2124,121 @@ def effective_theme_id(settings: dict, now: datetime | None = None) -> str:
     Итоговая тема интерфейса: тема из расписания для текущего часа,
     либо основная тема из настроек (тоже разрешается, если она случайная).
     """
+    hidden_themes = settings.get("hidden_themes")
     scheduled = get_scheduled_theme_id(settings, now)
     if scheduled:
         return scheduled
     base = str(settings.get("theme") or "botyaradm_classic")
-    return resolve_theme_spec(base, now)
+    return resolve_theme_spec(base, now, hidden_themes=hidden_themes)
 
 
-def build_theme_picker_options(include_unset: bool = False) -> list[tuple[str, str, str]]:
+def build_theme_picker_options(
+    include_unset: bool = False,
+    include_app_theme: bool = False,
+    hidden_themes: Iterable[str] | None = None,
+    app_theme_spec: str | None = None,
+) -> list[tuple[str, str, str]]:
     """
     Единый список пунктов для выбора темы: (spec, имя, описание).
 
-    Сначала случайные режимы, затем все конкретные темы. Используется и в
-    выборе основной темы оформления, и в расписании по часам. Если
-    include_unset=True — добавляет пункт «Без изменений» (для расписания).
+    Если include_unset=True — первым пунктом добавляет «Без изменений».
+    Если include_app_theme=True — сразу после него добавляет
+    «Установленная тема в приложении».
+    Далее идут случайные режимы (если не скрыты) и видимые конкретные темы.
     """
     options: list[tuple[str, str, str]] = []
     if include_unset:
-        options.append(("", "Без изменений", "Оставить тему предыдущего часа"))
-    options += build_random_theme_options()
+        options.append(("", tr("th_spec_unset"), tr("th_spec_unset_desc")))
+    if include_app_theme:
+        app_desc = (
+            tr("th_spec_app_desc_named", name=theme_spec_name(app_theme_spec))
+            if app_theme_spec
+            else tr("th_spec_app_desc")
+        )
+        options.append((
+            APP_THEME_SPEC,
+            tr("th_spec_app_full"),
+            app_desc,
+        ))
+    options += build_random_theme_options(hidden_themes)
+    visible_ids = get_visible_theme_ids(hidden_themes)
     options += [
-        (tid, THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
+        (tid, THEMES[tid].name, get_theme_description(tid)) for tid in visible_ids
     ]
     return options
+
+
+# Готовые пресеты расписания тем: (название, описание, словарь {час: spec})
+THEME_SCHEDULE_PRESETS: list[tuple[str, str, dict[str, str]]] = [
+    (
+        "День светлый · Ночь тема приложения",
+        "08:00 случайная светлая · 20:00 тема приложения",
+        {"8": RANDOM_LIGHT, "20": APP_THEME_SPEC},
+    ),
+    (
+        "День / Ночь (случайные)",
+        "08:00 случайная светлая · 20:00 случайная тёмная",
+        {"8": RANDOM_LIGHT, "20": RANDOM_DARK},
+    ),
+    (
+        "Catppuccin: День / Ночь",
+        "08:00 Catppuccin Latte · 20:00 Catppuccin Mocha",
+        {"8": "catppuccin_latte", "20": "catppuccin_mocha"},
+    ),
+    (
+        "Gruvbox: День / Ночь",
+        "08:00 Gruvbox Light · 20:00 Gruvbox Dark",
+        {"8": "gruvbox_light", "20": "gruvbox_dark"},
+    ),
+    (
+        "Ayu: Утро / Вечер / Ночь",
+        "07:00 Light · 17:00 Mirage · 21:00 Dark",
+        {"7": "ayu_light", "17": "ayu_mirage", "21": "ayu_dark"},
+    ),
+    (
+        "Случайная тема каждый час",
+        "Новая случайная тема каждые 60 минут",
+        {str(h): RANDOM_ANY for h in range(24)},
+    ),
+]
+
+
+def get_theme_schedule_presets(
+    lang: str | None = None,
+) -> list[tuple[str, str, dict[str, str]]]:
+    """Возвращает локализованные готовые пресеты расписания тем."""
+    return [
+        (
+            tr("preset_day_app_name", lang=lang),
+            tr("preset_day_app_desc", lang=lang),
+            {"8": RANDOM_LIGHT, "20": APP_THEME_SPEC},
+        ),
+        (
+            tr("preset_day_night_rand_name", lang=lang),
+            tr("preset_day_night_rand_desc", lang=lang),
+            {"8": RANDOM_LIGHT, "20": RANDOM_DARK},
+        ),
+        (
+            tr("preset_catppuccin_name", lang=lang),
+            tr("preset_catppuccin_desc", lang=lang),
+            {"8": "catppuccin_latte", "20": "catppuccin_mocha"},
+        ),
+        (
+            tr("preset_gruvbox_name", lang=lang),
+            tr("preset_gruvbox_desc", lang=lang),
+            {"8": "gruvbox_light", "20": "gruvbox_dark"},
+        ),
+        (
+            tr("preset_ayu_name", lang=lang),
+            tr("preset_ayu_desc", lang=lang),
+            {"7": "ayu_light", "17": "ayu_mirage", "21": "ayu_dark"},
+        ),
+        (
+            tr("preset_hourly_name", lang=lang),
+            tr("preset_hourly_desc", lang=lang),
+            {str(h): RANDOM_ANY for h in range(24)},
+        ),
+    ]
 
 
 def _x256_to_rgb(color: int) -> tuple[int, int, int]:

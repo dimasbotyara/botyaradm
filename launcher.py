@@ -11,12 +11,16 @@ launcher.py — Запуск выбранной DE/WM.
 import os
 import pwd
 import shlex
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-from config import CLEAR_TERMINAL, TTY_OPTION_EXEC
+from config import TTY_OPTION_EXEC
 from detector import get_session_type
 from history import record_launch
+from i18n import tr
+from themes import reset_tty_palette
 from tui_utils import clear_terminal
 
 
@@ -62,7 +66,7 @@ exec {exec_cmd}
             pw = pwd.getpwnam(username)
             os.chown(xinitrc_path, pw.pw_uid, pw.pw_gid)
     except (OSError, KeyError) as e:
-        print(f"[botyaradm] Ошибка создания xinitrc: {e}", file=sys.stderr)
+        print(tr("launch_xinitrc_err", err=e), file=sys.stderr)
         sys.exit(1)
 
     return xinitrc_path
@@ -98,8 +102,7 @@ def _launch_x11(exec_cmd: str, username: str | None = None) -> None:
     current = _current_username()
     xinitrc = _create_xinitrc(exec_cmd, username)
 
-    if CLEAR_TERMINAL:
-        clear_terminal()
+    clear_terminal()
 
     if username and username != current:
         if os.geteuid() == 0:
@@ -117,8 +120,7 @@ def _launch_wayland(exec_cmd: str, username: str | None = None) -> None:
     current = _current_username()
     os.environ["XDG_SESSION_TYPE"] = "wayland"
 
-    if CLEAR_TERMINAL:
-        clear_terminal()
+    clear_terminal()
 
     if username and username != current:
         if os.geteuid() == 0:
@@ -135,8 +137,64 @@ def _launch_wayland(exec_cmd: str, username: str | None = None) -> None:
 
 def _stay_in_tty() -> None:
     """Пользователь выбрал остаться в TTY."""
-    if CLEAR_TERMINAL:
-        clear_terminal()
+    clear_terminal()
+
+
+def execute_power_action(action: str) -> tuple[bool, str]:
+    """
+    Выполняет действие управления питанием: 'reboot', 'poweroff' или 'suspend'.
+    Возвращает (успех, сообщение_об_ошибке).
+    """
+    candidates_map: dict[str, list[list[str]]] = {
+        "reboot": [
+            ["systemctl", "reboot"],
+            ["loginctl", "reboot"],
+            ["reboot"],
+            ["shutdown", "-r", "now"],
+        ],
+        "poweroff": [
+            ["systemctl", "poweroff"],
+            ["loginctl", "poweroff"],
+            ["poweroff"],
+            ["shutdown", "-h", "now"],
+        ],
+        "suspend": [
+            ["systemctl", "suspend"],
+            ["loginctl", "suspend"],
+        ],
+    }
+    candidates = candidates_map.get(action)
+    if not candidates:
+        return False, tr("power_unknown_action", action=action)
+
+    chosen_cmd: list[str] | None = None
+    for cmd in candidates:
+        if shutil.which(cmd[0]) is not None:
+            chosen_cmd = cmd
+            break
+
+    if chosen_cmd is None:
+        return False, tr("power_no_tool")
+
+    reset_tty_palette()
+    clear_terminal()
+
+    try:
+        proc = subprocess.run(
+            chosen_cmd,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, tr("power_exec_err", cmd=" ".join(chosen_cmd), err=exc)
+
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip().splitlines()
+        detail = err[0] if err else tr("power_exit_code", code=proc.returncode)
+        return False, tr("power_cmd_failed", cmd=" ".join(chosen_cmd), detail=detail)
+
+    return True, ""
 
 
 def launch(
@@ -163,12 +221,6 @@ def launch(
     else:
         _launch_x11(exec_cmd, username=username)
 
-    print(
-        f"[botyaradm] Ошибка: не удалось запустить {display_name}",
-        file=sys.stderr,
-    )
-    print(
-        f"[botyaradm] Команда: {exec_cmd}",
-        file=sys.stderr,
-    )
+    print(tr("launch_failed", name=display_name), file=sys.stderr)
+    print(tr("launch_cmd", cmd=exec_cmd), file=sys.stderr)
     sys.exit(1)

@@ -74,7 +74,7 @@ KNOWN_SESSIONS = {
 
 # ─── Настройки TUI (curses) ───────────────────────────
 SHOW_ASCII_LOGO   = True               # Показывать ASCII-логотип в шапке
-ASCII_LOGO_STYLE  = "classic"          # Стиль ASCII-логотипа (classic, block, slant, mini, cyber, linux, cat, custom)
+ASCII_LOGO_STYLE  = "classic"          # Стиль ASCII-логотипа (classic, block, slant, mini, cyber, linux, cat, arch, custom)
 ASCII_CUSTOM_TEXT = "BOTYARADM"        # Пользовательский текст для генератора ASCII-арта
 SHOW_SESSION_TYPE = True               # Показывать теги [X11] / [Wayland] / [TTY]
 SHOW_STATUS_BAR   = True               # Показывать строку статуса (время, юзер, сессии)
@@ -86,8 +86,8 @@ SHOW_LAST_MARKER  = True               # Показывать маркер *по
 LAST_MARKER       = "*посл."           # Текст маркера последней сессии
 TIME_FORMAT       = "24h"              # Формат времени: "24h" или "12h"
 POINTER_STYLE     = ">>"               # Указатель выбранного пункта
-CLEAR_TERMINAL    = True               # Очищать терминал до и после работы botyaradm
 DEFAULT_THEME     = "botyaradm_classic" # Тема по умолчанию до прохождения мастера
+DEFAULT_LANGUAGE  = "ru"               # Язык интерфейса по умолчанию ("ru" или "en")
 
 # Доступные варианты указателя: (символ, описание)
 POINTER_STYLES: list[tuple[str, str]] = [
@@ -117,6 +117,7 @@ COLOR_TTY_OPTION = "cyan"
 COLOR_ACCENT     = "cyan"
 
 # ─── Названия специальных пунктов / маркеров ───────────
-TTY_OPTION_NAME    = "Продолжить в TTY"
-TTY_OPTION_EXEC    = "__tty__"         # Маркер выхода в TTY
-SETTINGS_OPTION_EXEC = "__settings__"   # Маркер открытия меню настроек (клавиша `w`)
+TTY_OPTION_NAME      = "Продолжить в TTY"
+TTY_OPTION_EXEC      = "__tty__"         # Маркер выхода в TTY
+SETTINGS_OPTION_EXEC = "__settings__"    # Маркер открытия меню настроек (клавиша `w`)
+POWER_OPTION_EXEC    = "__power__"       # Маркер открытия меню питания (клавиша `p`)

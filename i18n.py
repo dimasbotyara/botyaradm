@@ -1,0 +1,704 @@
+"""
+i18n.py — Локализация интерфейса botyaradm (Русский / English).
+
+Нулевые внешние зависимости и нулевые локальные импорты (чтобы избежать
+циклических импортов с config/themes/settings/menu).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+SUPPORTED_LANGUAGES: tuple[str, ...] = ("ru", "en")
+DEFAULT_LANGUAGE: str = "ru"
+
+LANGUAGE_NAMES: dict[str, str] = {
+    "ru": "Русский",
+    "en": "English",
+}
+
+LANGUAGE_OPTIONS: list[tuple[str, str, str]] = [
+    ("ru", "Русский", "Русский интерфейс"),
+    ("en", "English", "English interface"),
+]
+
+_current_language: str = DEFAULT_LANGUAGE
+
+
+def get_language() -> str:
+    """Возвращает текущий активный код языка ('ru' или 'en')."""
+    return _current_language
+
+
+def set_language(lang: str | None) -> str:
+    """Устанавливает текущий активный язык (с откатом на DEFAULT_LANGUAGE)."""
+    global _current_language
+    if isinstance(lang, str) and lang in SUPPORTED_LANGUAGES:
+        _current_language = lang
+    else:
+        _current_language = DEFAULT_LANGUAGE
+    return _current_language
+
+
+def _resolve_lang(lang: str | None) -> str:
+    if isinstance(lang, str) and lang in SUPPORTED_LANGUAGES:
+        return lang
+    return _current_language
+
+
+def plural(
+    n: int,
+    ru_one: str,
+    ru_few: str,
+    ru_many: str,
+    en_one: str,
+    en_other: str,
+    lang: str | None = None,
+) -> str:
+    """Возвращает корректную форму существительного для текущего языка."""
+    active = _resolve_lang(lang)
+    if active == "en":
+        return en_one if abs(n) == 1 else en_other
+    n_abs = abs(n) % 100
+    n1 = n_abs % 10
+    if 11 <= n_abs <= 19:
+        return ru_many
+    if n1 == 1:
+        return ru_one
+    if 2 <= n1 <= 4:
+        return ru_few
+    return ru_many
+
+
+def get_last_marker(lang: str | None = None) -> str:
+    """Короткий маркер последней запущенной сессии."""
+    return "*last" if _resolve_lang(lang) == "en" else "*посл."
+
+
+def get_tty_option_name(lang: str | None = None) -> str:
+    """Отображаемое название пункта возврата в TTY."""
+    return "Continue to TTY" if _resolve_lang(lang) == "en" else "Продолжить в TTY"
+
+
+def get_pointer_styles(lang: str | None = None) -> list[tuple[str, str]]:
+    """Локализованный список вариантов указателя выбранного пункта."""
+    if _resolve_lang(lang) == "en":
+        return [
+            (">>", "Classic double (>>)"),
+            (">", "Single (>)"),
+            ("->", "ASCII arrow (->)"),
+            ("=>", "Double arrow (=>)"),
+            ("*", "Asterisk (*)"),
+            ("::", "Double colon (::)"),
+            ("#", "Hash (#)"),
+            ("»", "Unicode guillemet (»)"),
+            ("▸", "Unicode triangle (▸)"),
+            ("➜", "Bold Unicode arrow (➜)"),
+            ("•", "Unicode bullet (•)"),
+        ]
+    return [
+        (">>", "Классический двойной (>>)"),
+        (">", "Одинарный (>)"),
+        ("->", "Стрелка ASCII (->)"),
+        ("=>", "Двойная стрелка (=>)"),
+        ("*", "Звёздочка (*)"),
+        ("::", "Двоеточие (::)"),
+        ("#", "Решётка (#)"),
+        ("»", "Двойная стрелка Unicode (»)"),
+        ("▸", "Треугольник Unicode (▸)"),
+        ("➜", "Жирная стрелка Unicode (➜)"),
+        ("•", "Точка Unicode (•)"),
+    ]
+
+
+# ─── Словарь переводов ───────────────────────────────────────────────────────
+
+_TRANSLATIONS: dict[str, dict[str, str]] = {
+    "ru": {
+        # Общие
+        "term_too_small": "botyaradm: терминал слишком мал",
+        "setup_term_too_small": "botyaradm Setup: терминал слишком мал",
+        "yes": "Да",
+        "no": "Нет",
+        "on": "Вкл",
+        "off": "Выкл",
+        "sec_short": "{n} сек",
+        "all_shown": "Все показаны",
+        "hidden_n": "Скрыто: {n}",
+        "hidden_n_of_m": "Скрыто: {n}/{m}",
+        "hidden_n_plus_rand": "Скрыто: {n} + случ.",
+        "hidden_rand_only": "Скрыты случайные",
+        "status_hidden": "Скрыто",
+        "status_via_filter": "Через фильтр",
+        "status_visible": "Видно",
+        "empty_search": "   Ничего не найдено — измени запрос или нажми Esc",
+        "found_count": " /{query}_   найдено: {count}",
+        "system_user": "Системный пользователь",
+
+        # Главное меню (menu.py)
+        "menu_status_user": " [*] {time}  |  Пользователь: {user}  |  {count} {sessions_word}",
+        "menu_choose_de": "Выбери DE/WM",
+        "menu_autostart_line": " [!] Автозапуск \"{name}\" через {secs} сек... {bar}",
+        "menu_autostart_cancel_hint": "     Нажми любую клавишу для отмены",
+        "menu_autostart_cancelled": " [i] Автозапуск отменён. Выбери сессию вручную.",
+        "menu_hints_full": " [Up/Down,j/k] Выбор [1-9] Старт [w] Настройки [p] Питание [q] TTY",
+        "menu_hints_short": " [Up/Down] Выбор [1-9] [w] Настр. [p] Питание [q] TTY",
+        "menu_settings_label": "Настройки",
+        "menu_power_label": "Питание",
+
+        # Выбор пользователя (menu.py)
+        "user_menu_heading": "Выбери пользователя для входа:",
+        "user_menu_list_title": "Пользователи",
+        "user_menu_hints": " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY",
+
+        # Пароль (menu.py)
+        "pwd_short": "Пароль:",
+        "pwd_heading": "Авторизация пользователя: {user}",
+        "pwd_box_title": "Введи пароль",
+        "pwd_prompt": "  Пароль: ",
+        "pwd_checking": " [*] Проверка пароля...",
+        "pwd_hints": " [Enter] Войти  [Backspace] Стереть  [Esc] Назад в TTY",
+        "pwd_invalid": "Неверный пароль. Попробуй ещё раз.",
+
+        # Меню питания (menu.py)
+        "power_reboot_title": "Перезагрузить",
+        "power_reboot_desc": "Перезапуск системы",
+        "power_poweroff_title": "Выключить компьютер",
+        "power_poweroff_desc": "Полное завершение работы",
+        "power_suspend_title": "Спящий режим",
+        "power_suspend_desc": "Приостановка работы (Suspend)",
+        "power_cancel_title": "Отмена",
+        "power_cancel_desc": "Вернуться в главное меню",
+        "power_heading": "Управление питанием:",
+        "power_box_title": "Питание",
+        "power_confirm": " [?] Подтвердить «{title}»?  [Enter / y] Да   [Esc / n] Нет",
+        "power_hints": " [Up/Down,j/k] Выбор  [1-4] Быстро  [Enter] Выбрать  [Esc/q] Назад",
+
+        # Меню настроек (settings_menu.py)
+        "settings_banner": " [ botyaradm // Настройки ]",
+        "settings_heading": "Настройки botyaradm",
+        "settings_subtitle": "   Изменения сохраняются сразу · Esc — вернуться в меню",
+        "settings_list_title": "Настройки",
+        "settings_search_prompt": " [/] Поиск по настройкам (botyaramatch)",
+        "settings_hints_search": " [Enter] Изменить  [Up/Down] Выбор  [Backspace] Стереть  [Esc] Отмена поиска",
+        "settings_hints_search_short": " [Enter] Изменить  [Backspace] Стереть  [Esc] Отмена",
+        "settings_hints_normal": " [Up/Down,j/k] Выбор [/] Поиск [Enter] Изм. [←/→] Перекл. [Esc] Назад",
+        "settings_hints_normal_short": " [Up/Down] Выбор [/] Поиск [Enter] Изменить [Esc] Назад",
+
+        # Строки настроек
+        "opt_language": "Язык интерфейса",
+        "opt_theme": "Тема оформления",
+        "opt_theme_schedule": "Темы по времени (расписание)",
+        "opt_theme_schedule_on": "Вкл · {count} ч",
+        "opt_hidden_themes": "Скрывать темы",
+        "opt_time_format": "Формат времени",
+        "opt_time_12h": "12ч (AM/PM)",
+        "opt_time_24h": "24ч",
+        "opt_show_seconds": "Показывать секунды в часах",
+        "opt_show_borders": "Обводка (рамки) у всех меню",
+        "opt_pointer_style": "Указатель выбранного пункта",
+        "opt_hidden_sessions": "Скрыть DE/WM",
+        "opt_show_ascii_logo": "ASCII-логотип в шапке",
+        "opt_ascii_logo_style": "Стиль ASCII-логотипа",
+        "opt_ascii_custom_text": "Текст своего ASCII-арта",
+        "opt_show_status_bar": "Строка статуса (часы, юзер)",
+        "opt_show_greeting": "Приветствие в главном меню",
+        "opt_show_session_type": "Теги [X11] / [Wayland] / [TTY]",
+        "opt_show_last_marker": "Маркер {marker} у последней сессии",
+        "opt_show_hints": "Подсказки клавиш внизу",
+        "opt_auto_select_timeout": "Таймаут автозапуска",
+        "opt_ask_user_always": "Всегда спрашивать пользователя",
+        "opt_default_user": "Пользователь по умолчанию",
+        "opt_require_password": "Запрашивать пароль при входе",
+        "opt_git_update": "Проверить обновления (git pull)",
+        "opt_git_press_enter": "Нажми Enter",
+        "opt_git_no_repo": "Нет .git",
+        "opt_reset_defaults": "Сбросить настройки по умолчанию",
+
+        # Подэкраны настроек
+        "lang_step_label": "Язык",
+        "lang_title": "Выбери язык интерфейса:",
+        "lang_subtitle": "Изменения применятся сразу ко всем меню botyaradm",
+
+        "pointer_step_label": "Указатель",
+        "pointer_title": "Выбери указатель выбранного пункта:",
+        "pointer_subtitle": "Будет использоваться во всех меню botyaradm",
+
+        "theme_step_label": "Тема",
+        "theme_title": "Выбери тему оформления:",
+        "theme_sub_no_rand": "{count} {word} · стрелки — живой предпросмотр!",
+        "theme_sub_with_rand": "Случайные темы + {count} {word} · стрелки — живой предпросмотр!",
+
+        "default_user_step_label": "Пользователь",
+        "default_user_title": "Пользователь по умолчанию:",
+        "default_user_subtitle": "Этот пользователь будет входить автоматически",
+
+        # Скрытие сессий
+        "hs_banner": " [ botyaradm // Скрытие DE/WM ]",
+        "hs_heading": "Отметь пункты, которые нужно скрыть из главного меню",
+        "hs_subtitle": "   [x] Скрыто  [ ] Показано · Минимум 1 пункт должен остаться",
+        "hs_list_title": "Сессии",
+        "hs_empty": "   Нет обнаруженных DE/WM.",
+        "hs_hints": " [Up/Down,j/k] Выбор  [Space/Enter] Скрыть/Показать  [Esc] Назад",
+        "hs_warn_last": "Нельзя скрыть последний оставшийся пункт!",
+
+        # Скрытие тем
+        "ht_banner": " [ botyaradm // Скрывать темы ]",
+        "ht_heading": "Отметь группы или темы, которые нужно скрыть",
+        "ht_subtitle": "   [x] Скрыто  [-] Через фильтр  [ ] Видно · можно выбрать несколько",
+        "ht_search_prompt": " [/] Поиск по фильтрам и темам (botyaramatch)",
+        "ht_list_title": "Фильтры и темы ({counter})",
+        "ht_hints_search": " [Enter] Перекл.  [Up/Down] Выбор  [Backspace] Стереть  [Esc] Отмена поиска",
+        "ht_hints_search_short": " [Enter] Перекл.  [Backspace] Стереть  [Esc] Отмена",
+        "ht_hints_normal": " [Up/Down] Выбор  [Space/Enter] Перекл.  [/] Поиск  [c] Сброс  [Esc] Назад",
+        "ht_hints_normal_short": " [Space/Enter] Перекл.  [/] Поиск  [c] Сброс  [Esc] Назад",
+        "ht_warn_all": "Нельзя скрыть все темы — должна остаться хотя бы одна!",
+
+        # Git update
+        "git_banner": " [ botyaradm // Обновление через git pull ]",
+        "git_press_restart": " Нажми любую клавишу — botyaradm перезапустится...",
+        "git_press_back": " Нажми любую клавишу для возврата в настройки...",
+        "git_checking_title": "Проверка обновлений...",
+        "git_checking_msg": "Проверяем подключение к интернету и выполняем git pull --ff-only...",
+        "git_done_ok": "Обновление завершено",
+        "git_done_err": "Не удалось обновиться",
+
+        # ASCII экраны
+        "ascii_style_title": "[ Стиль ASCII-логотипа ]",
+        "ascii_preview_hdr": "Предпросмотр",
+        "ascii_choose_style": "Выбери стиль",
+        "ascii_style_hints": " [Up/Down,j/k] Выбор  [Enter] Применить  [Esc/q] Назад",
+        "ascii_custom_short": "Текст ASCII: ",
+        "ascii_custom_title": "[ Генератор ASCII-арта из текста ]",
+        "ascii_custom_prompt": " Введи текст (до {max_len} символов, латиница/кириллица): ",
+        "ascii_custom_hints": " [Enter] Сохранить и применить  [Backspace] Стереть  [Esc] Отмена",
+
+        # Расписание тем
+        "sched_banner": " [ botyaradm // Темы по времени ]",
+        "sched_heading": "Переключение тем по времени",
+        "sched_subtitle": "   Enter на часе — выбрать тему · назначено часов: {assigned}/24",
+        "sched_list_title": "Часы",
+        "sched_hints": " [Up/Down] Выбор  [Enter] Тема/Вкл  [Space] Вкл/Выкл  [Esc] Назад",
+        "sched_toggle_label": "Использовать расписание тем",
+        "sched_presets_label": "Готовые пресеты расписания",
+        "sched_presets_value": "{count} пресетов",
+        "sched_now_suffix": " · сейчас",
+        "sched_clear_label": "Сбросить все часы",
+        "sched_hour_step": "Час {hour}",
+        "sched_hour_title": "Тема для {hour}:",
+        "sched_hour_subtitle": "Случайные темы меняются каждый час · стрелки — живой предпросмотр",
+        "sched_presets_step": "Пресеты",
+        "sched_presets_title": "Выбери готовое расписание тем:",
+        "sched_presets_subtitle": "Сразу включит расписание и заполнит часы по шаблону",
+
+        # Setup Wizard (setup_wizard.py)
+        "wiz_search_prompt": " [/] Поиск по темам (botyaramatch)",
+        "wiz_theme_title": "Тема {cur}/{total}",
+        "wiz_options_title": "Варианты",
+        "wiz_preview_title": "Предпросмотр: {name}",
+        "wiz_preview_timer": " [!] Автозапуск через 4 сек... [########..]",
+        "wiz_hints_search": " [Enter] Выбрать  [Up/Down] Навигация  [Backspace] Стереть  [Esc] Отмена поиска",
+        "wiz_hints_search_short": " [Enter] Выбрать  [Backspace] Стереть  [Esc] Отмена",
+        "wiz_hint_back": "  [b] Назад",
+        "wiz_hint_search": "  [/] Поиск",
+        "wiz_hint_page": "  [PgUp/PgDn] Стр.",
+        "wiz_hint_quick_full": "  [1-9] Быстро  [PgUp/PgDn]",
+        "wiz_hint_quick_short": "  [1-9] Быстро",
+        "wiz_hints_normal": " [Up/Down,j/k] Выбор{quick}{search}  [Enter] Далее{back}  [Esc] Выход",
+        "wiz_hints_med": " [Up/Down] Выбор{quick}{search}  [Enter] Далее{back}  [Esc] Выход",
+        "wiz_hints_compact": " [Up/Down] Выбор{search}  [Enter] Далее{back}  [Esc] Выход",
+        "wiz_step_label": "Шаг {num}/{total}",
+        "wiz_lang_title": "Выбери язык интерфейса / Choose interface language:",
+        "wiz_lang_subtitle": "Язык всегда можно изменить позже в настройках [w]",
+        "wiz_ask_user_title": "Всегда спрашивать, какого пользователя использовать?",
+        "wiz_ask_user_sub": "Обнаружено пользователей в системе: {count} ({users})",
+        "wiz_ask_user_yes": "Да, спрашивать при каждом запуске",
+        "wiz_ask_user_yes_desc": "Меню выбора пользователя",
+        "wiz_ask_user_no": "Нет, использовать одного по умолчанию",
+        "wiz_ask_user_no_desc": "Быстрый вход без выбора",
+        "wiz_def_user_title": "Какого пользователя использовать по умолчанию?",
+        "wiz_def_user_sub": "Этот пользователь будет выбираться автоматически",
+        "wiz_pwd_title": "Запрашивать пароль при входе?",
+        "wiz_pwd_sub_single": "Найден 1 пользователь: {user} (выбран автоматически)",
+        "wiz_pwd_sub_multi": "Проверка системного пароля через PAM / su при каждом входе",
+        "wiz_pwd_no": "Нет, запускать без пароля",
+        "wiz_pwd_no_desc": "Быстрый старт сессии",
+        "wiz_pwd_yes": "Да, запрашивать системный пароль",
+        "wiz_pwd_yes_desc": "Дополнительная защита TTY",
+
+        # Темы (themes.py)
+        "th_hide_light": "Скрывать светлые темы",
+        "th_hide_light_desc": "Все {count} светлых тем",
+        "th_hide_dark": "Скрывать тёмные темы",
+        "th_hide_dark_desc": "Все {count} тёмных тем",
+        "th_hide_random": "Скрывать случайные режимы",
+        "th_hide_random_desc": "Убрать пункты «Случайная...» из выбора тем",
+        "th_hide_family": "Скрывать семейство: {family}",
+        "th_hide_family_desc": "Все {count} тем семейства {family}",
+        "th_hide_family_light": "Скрывать светлые: {family}",
+        "th_hide_family_light_desc": "Светлые темы семейства {family} ({count})",
+        "th_hide_family_dark": "Скрывать тёмные: {family}",
+        "th_hide_family_dark_desc": "Тёмные темы семейства {family} ({count})",
+        "th_tone_light": "Светлая",
+        "th_tone_dark": "Тёмная",
+        "th_spec_unset": "Без изменений",
+        "th_spec_unset_desc": "Оставить тему предыдущего часа",
+        "th_spec_app": "Тема приложения",
+        "th_spec_app_full": "Установленная тема в приложении",
+        "th_spec_app_desc_named": "Основная тема ({name})",
+        "th_spec_app_desc": "Использовать основную тему из настроек",
+        "th_spec_random": "Случайная тема",
+        "th_spec_random_desc": "Любая из {count} тем · каждый час новая",
+        "th_spec_random_light": "Случайная (светлая)",
+        "th_spec_random_light_opt": "Случайная (только светлые)",
+        "th_spec_random_light_desc": "Из {count} светлых тем",
+        "th_spec_random_dark": "Случайная (тёмная)",
+        "th_spec_random_dark_opt": "Случайная (только тёмные)",
+        "th_spec_random_dark_desc": "Из {count} тёмных тем",
+        "th_spec_random_family": "Случайная: {family}",
+        "th_spec_random_family_desc": "Любая из {count} тем семейства {family}",
+        "th_spec_random_family_light": "Случайная светлая: {family}",
+        "th_spec_random_family_light_desc": "Светлые темы семейства {family} ({count})",
+        "th_spec_random_family_dark": "Случайная тёмная: {family}",
+        "th_spec_random_family_dark_desc": "Тёмные темы семейства {family} ({count})",
+        "preset_day_app_name": "День светлый · Ночь тема приложения",
+        "preset_day_app_desc": "08:00 случайная светлая · 20:00 тема приложения",
+        "preset_day_night_rand_name": "День / Ночь (случайные)",
+        "preset_day_night_rand_desc": "08:00 случайная светлая · 20:00 случайная тёмная",
+        "preset_catppuccin_name": "Catppuccin: День / Ночь",
+        "preset_catppuccin_desc": "08:00 Catppuccin Latte · 20:00 Catppuccin Mocha",
+        "preset_gruvbox_name": "Gruvbox: День / Ночь",
+        "preset_gruvbox_desc": "08:00 Gruvbox Light · 20:00 Gruvbox Dark",
+        "preset_ayu_name": "Ayu: Утро / Вечер / Ночь",
+        "preset_ayu_desc": "07:00 Light · 17:00 Mirage · 21:00 Dark",
+        "preset_hourly_name": "Случайная тема каждый час",
+        "preset_hourly_desc": "Новая случайная тема каждые 60 минут",
+
+        # main.py / launcher.py / updater.py
+        "cli_gui_running": "[botyaradm] Графическая сессия уже запущена!",
+        "cli_tty_only": "[botyaradm] botyaradm предназначен для запуска из TTY.",
+        "cli_no_sessions": "[botyaradm] Не найдено ни одной DE/WM!",
+        "cli_return_tty": "[botyaradm] Возвращаю управление в TTY.",
+        "cli_restart_failed": "[botyaradm] Не удалось перезапуститься автоматически. Перезапусти botyaradm вручную для применения обновления.",
+        "cli_error": "[botyaradm] Ошибка: {err}",
+        "launch_xinitrc_err": "[botyaradm] Ошибка создания xinitrc: {err}",
+        "launch_failed": "[botyaradm] Ошибка: не удалось запустить {name}",
+        "launch_cmd": "[botyaradm] Команда: {cmd}",
+        "power_unknown_action": "Неизвестное действие питания: {action}",
+        "power_no_tool": "Не найдена системная утилита (systemctl / loginctl).",
+        "power_exec_err": "Не удалось выполнить {cmd}: {err}",
+        "power_exit_code": "код возврата {code}",
+        "power_cmd_failed": "Ошибка ({cmd}): {detail}",
+        "upd_not_git": "Папка запуска не является git-репозиторием (.git не найден).",
+        "upd_no_git_cmd": "Команда git не установлена в системе.",
+        "upd_no_net": "Нет подключения к интернету.",
+        "upd_timeout": "Превышено время ожидания ответа от сервера (git pull).",
+        "upd_run_err": "Не удалось запустить git: {err}",
+        "upd_unknown_err": "неизвестная ошибка git pull",
+        "upd_pull_err": "Ошибка git pull: {err}",
+        "upd_up_to_date": "Уже установлена последняя версия botyaradm.",
+        "upd_downloaded": "Обновления загружены.",
+        "upd_installed": "Обновление установлено ({summary}). botyaradm перезапустится автоматически для применения.",
+    },
+    "en": {
+        # Common
+        "term_too_small": "botyaradm: terminal is too small",
+        "setup_term_too_small": "botyaradm Setup: terminal is too small",
+        "yes": "Yes",
+        "no": "No",
+        "on": "On",
+        "off": "Off",
+        "sec_short": "{n} sec",
+        "all_shown": "All shown",
+        "hidden_n": "Hidden: {n}",
+        "hidden_n_of_m": "Hidden: {n}/{m}",
+        "hidden_n_plus_rand": "Hidden: {n} + rand.",
+        "hidden_rand_only": "Random hidden",
+        "status_hidden": "Hidden",
+        "status_via_filter": "Via filter",
+        "status_visible": "Visible",
+        "empty_search": "   Nothing found — adjust query or press Esc",
+        "found_count": " /{query}_   found: {count}",
+        "system_user": "System user",
+
+        # Main menu (menu.py)
+        "menu_status_user": " [*] {time}  |  User: {user}  |  {count} {sessions_word}",
+        "menu_choose_de": "Choose DE/WM",
+        "menu_autostart_line": " [!] Auto-launching \"{name}\" in {secs} sec... {bar}",
+        "menu_autostart_cancel_hint": "     Press any key to cancel",
+        "menu_autostart_cancelled": " [i] Auto-launch cancelled. Select a session manually.",
+        "menu_hints_full": " [Up/Down,j/k] Select [1-9] Launch [w] Settings [p] Power [q] TTY",
+        "menu_hints_short": " [Up/Down] Select [1-9] [w] Config [p] Power [q] TTY",
+        "menu_settings_label": "Settings",
+        "menu_power_label": "Power",
+
+        # User menu (menu.py)
+        "user_menu_heading": "Choose user to log in:",
+        "user_menu_list_title": "Users",
+        "user_menu_hints": " [Up/Down,j/k] [1-9] Quick  [PgUp/PgDn] Page  [Enter] Next  [q] TTY",
+
+        # Password prompt (menu.py)
+        "pwd_short": "Password:",
+        "pwd_heading": "Authenticate user: {user}",
+        "pwd_box_title": "Enter password",
+        "pwd_prompt": "  Password: ",
+        "pwd_checking": " [*] Verifying password...",
+        "pwd_hints": " [Enter] Login  [Backspace] Erase  [Esc] Back to TTY",
+        "pwd_invalid": "Wrong password. Please try again.",
+
+        # Power menu (menu.py)
+        "power_reboot_title": "Reboot",
+        "power_reboot_desc": "Restart the system",
+        "power_poweroff_title": "Power off",
+        "power_poweroff_desc": "Shut down the computer",
+        "power_suspend_title": "Suspend",
+        "power_suspend_desc": "Put the system to sleep",
+        "power_cancel_title": "Cancel",
+        "power_cancel_desc": "Return to main menu",
+        "power_heading": "Power management:",
+        "power_box_title": "Power",
+        "power_confirm": " [?] Confirm \"{title}\"?  [Enter / y] Yes   [Esc / n] No",
+        "power_hints": " [Up/Down,j/k] Select  [1-4] Quick  [Enter] Choose  [Esc/q] Back",
+
+        # Settings menu (settings_menu.py)
+        "settings_banner": " [ botyaradm // Settings ]",
+        "settings_heading": "botyaradm Settings",
+        "settings_subtitle": "   Changes save instantly · Esc — return to menu",
+        "settings_list_title": "Settings",
+        "settings_search_prompt": " [/] Search settings (botyaramatch)",
+        "settings_hints_search": " [Enter] Change  [Up/Down] Select  [Backspace] Erase  [Esc] Cancel search",
+        "settings_hints_search_short": " [Enter] Change  [Backspace] Erase  [Esc] Cancel",
+        "settings_hints_normal": " [Up/Down,j/k] Select [/] Search [Enter] Edit [←/→] Toggle [Esc] Back",
+        "settings_hints_normal_short": " [Up/Down] Select [/] Search [Enter] Edit [Esc] Back",
+
+        # Settings rows
+        "opt_language": "Interface language",
+        "opt_theme": "Color theme",
+        "opt_theme_schedule": "Time-of-day themes (schedule)",
+        "opt_theme_schedule_on": "On · {count}h",
+        "opt_hidden_themes": "Hide themes",
+        "opt_time_format": "Time format",
+        "opt_time_12h": "12h (AM/PM)",
+        "opt_time_24h": "24h",
+        "opt_show_seconds": "Show seconds in clock",
+        "opt_show_borders": "Show borders in all menus",
+        "opt_pointer_style": "Selection pointer style",
+        "opt_hidden_sessions": "Hide DE/WM",
+        "opt_show_ascii_logo": "ASCII logo in header",
+        "opt_ascii_logo_style": "ASCII logo style",
+        "opt_ascii_custom_text": "Custom ASCII text",
+        "opt_show_status_bar": "Status bar (clock, user)",
+        "opt_show_greeting": "Greeting in main menu",
+        "opt_show_session_type": "[X11] / [Wayland] / [TTY] tags",
+        "opt_show_last_marker": "{marker} marker on last session",
+        "opt_show_hints": "Keybind hints at bottom",
+        "opt_auto_select_timeout": "Auto-launch timeout",
+        "opt_ask_user_always": "Always ask for user",
+        "opt_default_user": "Default user",
+        "opt_require_password": "Require password on login",
+        "opt_git_update": "Check for updates (git pull)",
+        "opt_git_press_enter": "Press Enter",
+        "opt_git_no_repo": "No .git",
+        "opt_reset_defaults": "Reset settings to defaults",
+
+        # Settings sub-prompts
+        "lang_step_label": "Language",
+        "lang_title": "Choose interface language:",
+        "lang_subtitle": "Applies immediately across all botyaradm menus",
+
+        "pointer_step_label": "Pointer",
+        "pointer_title": "Choose selection pointer style:",
+        "pointer_subtitle": "Used across all botyaradm menus",
+
+        "theme_step_label": "Theme",
+        "theme_title": "Choose a color theme:",
+        "theme_sub_no_rand": "{count} {word} · arrows — live preview!",
+        "theme_sub_with_rand": "Random themes + {count} {word} · arrows — live preview!",
+
+        "default_user_step_label": "User",
+        "default_user_title": "Default user:",
+        "default_user_subtitle": "This user will be logged in automatically",
+
+        # Hide sessions
+        "hs_banner": " [ botyaradm // Hide DE/WM ]",
+        "hs_heading": "Select items to hide from the main menu",
+        "hs_subtitle": "   [x] Hidden  [ ] Shown · At least 1 item must remain",
+        "hs_list_title": "Sessions",
+        "hs_empty": "   No DE/WM sessions detected.",
+        "hs_hints": " [Up/Down,j/k] Select  [Space/Enter] Toggle  [Esc] Back",
+        "hs_warn_last": "Cannot hide the last remaining item!",
+
+        # Hide themes
+        "ht_banner": " [ botyaradm // Hide Themes ]",
+        "ht_heading": "Select theme groups or individual themes to hide",
+        "ht_subtitle": "   [x] Hidden  [-] Via filter  [ ] Visible · multi-select",
+        "ht_search_prompt": " [/] Search filters and themes (botyaramatch)",
+        "ht_list_title": "Filters & themes ({counter})",
+        "ht_hints_search": " [Enter] Toggle  [Up/Down] Select  [Backspace] Erase  [Esc] Cancel search",
+        "ht_hints_search_short": " [Enter] Toggle  [Backspace] Erase  [Esc] Cancel",
+        "ht_hints_normal": " [Up/Down] Select  [Space/Enter] Toggle  [/] Search  [c] Clear  [Esc] Back",
+        "ht_hints_normal_short": " [Space/Enter] Toggle  [/] Search  [c] Clear  [Esc] Back",
+        "ht_warn_all": "Cannot hide all themes — at least one must remain visible!",
+
+        # Git update
+        "git_banner": " [ botyaradm // Update via git pull ]",
+        "git_press_restart": " Press any key — botyaradm will restart...",
+        "git_press_back": " Press any key to return to settings...",
+        "git_checking_title": "Checking for updates...",
+        "git_checking_msg": "Checking internet connection and running git pull --ff-only...",
+        "git_done_ok": "Update complete",
+        "git_done_err": "Update failed",
+
+        # ASCII screens
+        "ascii_style_title": "[ ASCII Logo Style ]",
+        "ascii_preview_hdr": "Preview",
+        "ascii_choose_style": "Choose style",
+        "ascii_style_hints": " [Up/Down,j/k] Select  [Enter] Apply  [Esc/q] Back",
+        "ascii_custom_short": "ASCII text: ",
+        "ascii_custom_title": "[ Custom ASCII Art Generator ]",
+        "ascii_custom_prompt": " Enter text (up to {max_len} chars, Latin/Cyrillic): ",
+        "ascii_custom_hints": " [Enter] Save & apply  [Backspace] Erase  [Esc] Cancel",
+
+        # Theme schedule
+        "sched_banner": " [ botyaradm // Theme Schedule ]",
+        "sched_heading": "Time-of-day theme switching",
+        "sched_subtitle": "   Enter on an hour to pick a theme · assigned hours: {assigned}/24",
+        "sched_list_title": "Hours",
+        "sched_hints": " [Up/Down] Select  [Enter] Pick/Toggle  [Space] On/Off  [Esc] Back",
+        "sched_toggle_label": "Enable theme schedule",
+        "sched_presets_label": "Schedule presets",
+        "sched_presets_value": "{count} presets",
+        "sched_now_suffix": " · now",
+        "sched_clear_label": "Clear all hours",
+        "sched_hour_step": "Hour {hour}",
+        "sched_hour_title": "Theme for {hour}:",
+        "sched_hour_subtitle": "Random themes change every hour · arrows — live preview",
+        "sched_presets_step": "Presets",
+        "sched_presets_title": "Choose a schedule preset:",
+        "sched_presets_subtitle": "Immediately enables schedule and populates hours",
+
+        # Setup Wizard (setup_wizard.py)
+        "wiz_search_prompt": " [/] Search themes (botyaramatch)",
+        "wiz_theme_title": "Theme {cur}/{total}",
+        "wiz_options_title": "Options",
+        "wiz_preview_title": "Preview: {name}",
+        "wiz_preview_timer": " [!] Auto-launch in 4 sec... [########..]",
+        "wiz_hints_search": " [Enter] Select  [Up/Down] Navigate  [Backspace] Erase  [Esc] Cancel search",
+        "wiz_hints_search_short": " [Enter] Select  [Backspace] Erase  [Esc] Cancel",
+        "wiz_hint_back": "  [b] Back",
+        "wiz_hint_search": "  [/] Search",
+        "wiz_hint_page": "  [PgUp/PgDn] Page",
+        "wiz_hint_quick_full": "  [1-9] Quick  [PgUp/PgDn]",
+        "wiz_hint_quick_short": "  [1-9] Quick",
+        "wiz_hints_normal": " [Up/Down,j/k] Select{quick}{search}  [Enter] Next{back}  [Esc] Exit",
+        "wiz_hints_med": " [Up/Down] Select{quick}{search}  [Enter] Next{back}  [Esc] Exit",
+        "wiz_hints_compact": " [Up/Down] Select{search}  [Enter] Next{back}  [Esc] Exit",
+        "wiz_step_label": "Step {num}/{total}",
+        "wiz_lang_title": "Choose interface language / Выбери язык интерфейса:",
+        "wiz_lang_subtitle": "You can change the language anytime later in Settings [w]",
+        "wiz_ask_user_title": "Always ask which user to log in as?",
+        "wiz_ask_user_sub": "Detected system users: {count} ({users})",
+        "wiz_ask_user_yes": "Yes, ask on every startup",
+        "wiz_ask_user_yes_desc": "Show user picker menu",
+        "wiz_ask_user_no": "No, use a single default user",
+        "wiz_ask_user_no_desc": "Fast login without picking",
+        "wiz_def_user_title": "Which user should be used by default?",
+        "wiz_def_user_sub": "This user will be selected automatically",
+        "wiz_pwd_title": "Require password on login?",
+        "wiz_pwd_sub_single": "1 user found: {user} (selected automatically)",
+        "wiz_pwd_sub_multi": "Verify system password via PAM / su on every login",
+        "wiz_pwd_no": "No, launch without password",
+        "wiz_pwd_no_desc": "Fast session startup",
+        "wiz_pwd_yes": "Yes, require system password",
+        "wiz_pwd_yes_desc": "Extra TTY security",
+
+        # Themes (themes.py)
+        "th_hide_light": "Hide light themes",
+        "th_hide_light_desc": "All {count} light themes",
+        "th_hide_dark": "Hide dark themes",
+        "th_hide_dark_desc": "All {count} dark themes",
+        "th_hide_random": "Hide random modes",
+        "th_hide_random_desc": "Remove 'Random...' options from theme pickers",
+        "th_hide_family": "Hide family: {family}",
+        "th_hide_family_desc": "All {count} themes in {family} family",
+        "th_hide_family_light": "Hide light: {family}",
+        "th_hide_family_light_desc": "Light themes in {family} family ({count})",
+        "th_hide_family_dark": "Hide dark: {family}",
+        "th_hide_family_dark_desc": "Dark themes in {family} family ({count})",
+        "th_tone_light": "Light",
+        "th_tone_dark": "Dark",
+        "th_spec_unset": "No change",
+        "th_spec_unset_desc": "Keep the previous hour's theme",
+        "th_spec_app": "App theme",
+        "th_spec_app_full": "App's configured theme",
+        "th_spec_app_desc_named": "Base theme ({name})",
+        "th_spec_app_desc": "Use the base theme from settings",
+        "th_spec_random": "Random theme",
+        "th_spec_random_desc": "Any of {count} themes · new every hour",
+        "th_spec_random_light": "Random (light)",
+        "th_spec_random_light_opt": "Random (light only)",
+        "th_spec_random_light_desc": "From {count} light themes",
+        "th_spec_random_dark": "Random (dark)",
+        "th_spec_random_dark_opt": "Random (dark only)",
+        "th_spec_random_dark_desc": "From {count} dark themes",
+        "th_spec_random_family": "Random: {family}",
+        "th_spec_random_family_desc": "Any of {count} themes in {family} family",
+        "th_spec_random_family_light": "Random light: {family}",
+        "th_spec_random_family_light_desc": "Light themes in {family} family ({count})",
+        "th_spec_random_family_dark": "Random dark: {family}",
+        "th_spec_random_family_dark_desc": "Dark themes in {family} family ({count})",
+        "preset_day_app_name": "Light Day · App Theme Night",
+        "preset_day_app_desc": "08:00 random light · 20:00 app theme",
+        "preset_day_night_rand_name": "Day / Night (random)",
+        "preset_day_night_rand_desc": "08:00 random light · 20:00 random dark",
+        "preset_catppuccin_name": "Catppuccin: Day / Night",
+        "preset_catppuccin_desc": "08:00 Catppuccin Latte · 20:00 Catppuccin Mocha",
+        "preset_gruvbox_name": "Gruvbox: Day / Night",
+        "preset_gruvbox_desc": "08:00 Gruvbox Light · 20:00 Gruvbox Dark",
+        "preset_ayu_name": "Ayu: Morning / Evening / Night",
+        "preset_ayu_desc": "07:00 Light · 17:00 Mirage · 21:00 Dark",
+        "preset_hourly_name": "Random theme every hour",
+        "preset_hourly_desc": "A new random theme every 60 minutes",
+
+        # main.py / launcher.py / updater.py
+        "cli_gui_running": "[botyaradm] A graphical session is already running!",
+        "cli_tty_only": "[botyaradm] botyaradm is meant to be launched from a TTY.",
+        "cli_no_sessions": "[botyaradm] No DE/WM sessions found!",
+        "cli_return_tty": "[botyaradm] Returning control to TTY.",
+        "cli_restart_failed": "[botyaradm] Failed to restart automatically. Restart botyaradm manually to apply the update.",
+        "cli_error": "[botyaradm] Error: {err}",
+        "launch_xinitrc_err": "[botyaradm] Failed to create xinitrc: {err}",
+        "launch_failed": "[botyaradm] Error: failed to launch {name}",
+        "launch_cmd": "[botyaradm] Command: {cmd}",
+        "power_unknown_action": "Unknown power action: {action}",
+        "power_no_tool": "No system power utility found (systemctl / loginctl).",
+        "power_exec_err": "Failed to run {cmd}: {err}",
+        "power_exit_code": "exit code {code}",
+        "power_cmd_failed": "Error ({cmd}): {detail}",
+        "upd_not_git": "App directory is not a git repository (.git not found).",
+        "upd_no_git_cmd": "git command is not installed on this system.",
+        "upd_no_net": "No internet connection.",
+        "upd_timeout": "Timed out waiting for server response (git pull).",
+        "upd_run_err": "Failed to run git: {err}",
+        "upd_unknown_err": "unknown git pull error",
+        "upd_pull_err": "git pull error: {err}",
+        "upd_up_to_date": "botyaradm is already up to date.",
+        "upd_downloaded": "Updates downloaded.",
+        "upd_installed": "Update installed ({summary}). botyaradm will restart automatically to apply it.",
+    },
+}
+
+
+def tr(key: str, lang: str | None = None, **kwargs: Any) -> str:
+    """Возвращает переведённую строку по ключу для текущего (или заданного) языка."""
+    active = _resolve_lang(lang)
+    table = _TRANSLATIONS.get(active, _TRANSLATIONS[DEFAULT_LANGUAGE])
+    text = table.get(key)
+    if text is None:
+        text = _TRANSLATIONS[DEFAULT_LANGUAGE].get(key, key)
+    if kwargs:
+        try:
+            return text.format(**kwargs)
+        except (KeyError, ValueError):
+            return text
+    return text

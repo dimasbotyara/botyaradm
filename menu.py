@@ -23,6 +23,7 @@ from config import (
     DEFAULT_THEME,
     LAST_MARKER,
     POINTER_STYLE,
+    POWER_OPTION_EXEC,
     SETTINGS_OPTION_EXEC,
     SHOW_ASCII_LOGO,
     SHOW_BORDERS,
@@ -38,6 +39,13 @@ from config import (
 )
 from detector import get_session_type
 from greetings import get_greeting
+from i18n import (
+    get_last_marker,
+    get_tty_option_name,
+    plural,
+    set_language,
+    tr,
+)
 from themes import effective_theme_id, init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
@@ -45,7 +53,6 @@ from tui_utils import (
     format_clock,
     format_heading_pointer,
     format_pointer,
-    plural_ru,
     safe_addstr,
     truncate,
 )
@@ -113,14 +120,13 @@ def _draw_logo_or_bar(
             border_top = "+" + "=" * inner_w + "+"
             safe_addstr(stdscr, y, left, border_top, attrs["border"])
             y += 1
+        max_logo_w = max((len(line) for line in active_logo), default=0)
+        pad_left = max(0, inner_w - max_logo_w) // 2
         for logo_line in active_logo:
-            pad_total = max(0, inner_w - len(logo_line))
-            pad_left = pad_total // 2
-            pad_right = pad_total - pad_left
-            row_text = (" " * pad_left) + logo_line + (" " * pad_right)
+            row_text = ((" " * pad_left) + logo_line)[:inner_w].ljust(inner_w)
             if show_borders:
                 safe_addstr(stdscr, y, left, "|", attrs["border"])
-            safe_addstr(stdscr, y, left + 1, row_text[:inner_w], attrs["accent"])
+            safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
             if show_borders:
                 safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
             y += 1
@@ -176,6 +182,8 @@ def _user_menu_main(
 ) -> str | None:
     """Отображает экран выбора системного пользователя."""
     cfg = user_settings or {}
+    if "language" in cfg:
+        set_language(cfg.get("language"))
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
@@ -196,8 +204,10 @@ def _user_menu_main(
             pass
 
     stdscr.keypad(True)
-    stdscr.timeout(-1)
-    attrs = init_theme_colors(theme_id, stdscr)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(cfg) if cfg else theme_id
+    attrs = init_theme_colors(applied_theme, stdscr)
 
     selected_idx = (
         users.index(default_user) if (default_user and default_user in users) else 0
@@ -205,10 +215,15 @@ def _user_menu_main(
     scroll_offset = 0
 
     while True:
+        desired_theme = effective_theme_id(cfg) if cfg else theme_id
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         if max_y < 10 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+            safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
             stdscr.refresh()
             visible_items = 1
         else:
@@ -237,14 +252,14 @@ def _user_menu_main(
                 stdscr,
                 y,
                 left + len(heading_ptr),
-                truncate("Выбери пользователя для входа:", box_w - len(heading_ptr)),
+                truncate(tr("user_menu_heading"), box_w - len(heading_ptr)),
                 attrs["greeting"],
             )
             y += 2
 
             top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
             if show_borders:
-                hdr = "+-[ Пользователи ]"
+                hdr = f"+-[ {tr('user_menu_list_title')} ]"
                 fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(
                     stdscr,
@@ -254,7 +269,7 @@ def _user_menu_main(
                     attrs["border"],
                 )
             else:
-                hdr = "  Пользователи"
+                hdr = f"  {tr('user_menu_list_title')}"
                 gap_t = max(1, box_w - len(hdr) - len(top_scroll))
                 safe_addstr(
                     stdscr,
@@ -328,7 +343,7 @@ def _user_menu_main(
                     safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
                     y += 1
                 if y < max_y:
-                    hints = " [Up/Down,j/k] [1-9] Быстро  [PgUp/PgDn] Стр.  [Enter] Далее  [q] TTY"
+                    hints = tr("user_menu_hints")
                     safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
@@ -339,10 +354,12 @@ def _user_menu_main(
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
         if key == 3:
@@ -404,6 +421,8 @@ def _password_prompt_main(
 ) -> bool:
     """Экран ввода системного пароля с маскировкой звёздочками."""
     cfg = user_settings or {}
+    if "language" in cfg:
+        set_language(cfg.get("language"))
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
@@ -424,19 +443,26 @@ def _password_prompt_main(
             pass
 
     stdscr.keypad(True)
-    stdscr.timeout(-1)
-    attrs = init_theme_colors(theme_id, stdscr)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(cfg) if cfg else theme_id
+    attrs = init_theme_colors(applied_theme, stdscr)
 
     password = ""
     error_msg = ""
     checking = False
 
     while True:
+        desired_theme = effective_theme_id(cfg) if cfg else theme_id
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
 
         if max_y < 9 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "Пароль:", attrs["greeting"])
+            safe_addstr(stdscr, 0, 0, tr("pwd_short"), attrs["greeting"])
             stdscr.refresh()
         else:
             box_w = min(64, max_x - 2)
@@ -457,13 +483,13 @@ def _password_prompt_main(
                 stdscr,
                 y,
                 left + len(heading_ptr),
-                truncate(f"Авторизация пользователя: {username}", box_w - len(heading_ptr)),
+                truncate(tr("pwd_heading", user=username), box_w - len(heading_ptr)),
                 attrs["greeting"],
             )
             y += 2
 
             if show_borders:
-                hdr = "+-[ Введи пароль ]"
+                hdr = f"+-[ {tr('pwd_box_title')} ]"
                 fill_t = max(0, box_w - len(hdr) - 1)
                 safe_addstr(
                     stdscr,
@@ -473,10 +499,10 @@ def _password_prompt_main(
                     attrs["border"],
                 )
             else:
-                safe_addstr(stdscr, y, left, "  Введи пароль", attrs["dim"])
+                safe_addstr(stdscr, y, left, f"  {tr('pwd_box_title')}", attrs["dim"])
             y += 1
 
-            prompt_prefix = "  Пароль: "
+            prompt_prefix = tr("pwd_prompt")
             max_stars = max(4, inner_w - len(prompt_prefix) - 2)
             masked = "*" * min(len(password), max_stars)
             if len(password) > max_stars:
@@ -513,7 +539,7 @@ def _password_prompt_main(
                     stdscr,
                     y,
                     left,
-                    truncate(" [*] Проверка пароля...", box_w),
+                    truncate(tr("pwd_checking"), box_w),
                     attrs["countdown"],
                 )
             elif error_msg:
@@ -535,7 +561,7 @@ def _password_prompt_main(
                         stdscr,
                         y,
                         left,
-                        truncate(" [Enter] Войти  [Backspace] Стереть  [Esc] Назад в TTY", box_w),
+                        truncate(tr("pwd_hints"), box_w),
                         attrs["dim"],
                     )
 
@@ -551,14 +577,16 @@ def _password_prompt_main(
             if ok:
                 return True
             password = ""
-            error_msg = "Неверный пароль. Попробуй ещё раз."
+            error_msg = tr("pwd_invalid")
             continue
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
         if key == 3:
@@ -645,7 +673,7 @@ def _draw_ui(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 8 or max_x < 24:
-        safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -706,10 +734,15 @@ def _draw_ui(
         session_count = sum(
             1 for _name, _cmd in sessions if _cmd != TTY_OPTION_EXEC
         )
-        plural = plural_ru(session_count, "сессия", "сессии", "сессий")
-        status_text = (
-            f" [*] {now_str}  |  Пользователь: {username}"
-            f"  |  {session_count} {plural}"
+        sessions_word = plural(
+            session_count, "сессия", "сессии", "сессий", "session", "sessions"
+        )
+        status_text = tr(
+            "menu_status_user",
+            time=now_str,
+            user=username,
+            count=session_count,
+            sessions_word=sessions_word,
         )
         safe_addstr(stdscr, y, left, truncate(status_text, box_w), attrs["dim"])
         y += 1
@@ -731,12 +764,12 @@ def _draw_ui(
     # ─── 4. Блок меню выбора DE/WM ─────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
     if show_borders:
-        menu_title = "+-[ Выбери DE/WM ]"
+        menu_title = f"+-[ {tr('menu_choose_de')} ]"
         fill_top = max(0, box_w - len(menu_title) - len(top_scroll) - 1)
         menu_top = (menu_title + ("-" * fill_top) + top_scroll + "+")[:box_w]
         safe_addstr(stdscr, y, left, menu_top, attrs["border"])
     else:
-        menu_title = "  Выбери DE/WM"
+        menu_title = f"  {tr('menu_choose_de')}"
         gap_top = max(1, box_w - len(menu_title) - len(top_scroll))
         safe_addstr(
             stdscr,
@@ -753,6 +786,7 @@ def _draw_ui(
         is_selected = i == selected_idx
         is_last = cfg_show_last_marker and last_used_exec is not None and exec_cmd == last_used_exec
         is_tty = exec_cmd == TTY_OPTION_EXEC
+        shown_name = get_tty_option_name() if is_tty else name
 
         shortcut = _shortcut_for_index(i)
         pointer = format_pointer(pointer_style, is_selected)
@@ -761,13 +795,13 @@ def _draw_ui(
         badge_text, badge_style = (
             _session_badge(exec_cmd) if cfg_show_session_type else ("", "dim")
         )
-        # Маркер *посл. — слева от типа сессии: «*посл. [X11]», а не «[X11] *посл.»
-        last_marker = LAST_MARKER if is_last else ""
+        # Маркер *посл. / *last — слева от типа сессии
+        last_marker = get_last_marker() if is_last else ""
         right_meta = " ".join(part for part in (last_marker, badge_text) if part)
 
         reserved_right = (len(right_meta) + 2) if right_meta else 1
         name_avail = max(6, inner_w - len(pointer) - len(key_label) - reserved_right)
-        display_name = truncate(name, name_avail)
+        display_name = truncate(shown_name, name_avail)
 
         left_part = f"{pointer}{key_label}{display_name}"
         gap = max(1, inner_w - len(left_part) - len(right_meta) - 1)
@@ -829,14 +863,18 @@ def _draw_ui(
         bar = "[" + ("#" * filled) + ("." * (bar_w - filled)) + "]"
 
         default_name = sessions[selected_idx][0]
+        if sessions[selected_idx][1] == TTY_OPTION_EXEC:
+            default_name = get_tty_option_name()
         for s_name, s_cmd in sessions:
             if s_cmd == last_used_exec:
-                default_name = s_name
+                default_name = get_tty_option_name() if s_cmd == TTY_OPTION_EXEC else s_name
                 break
 
-        msg = (
-            f" [!] Автозапуск \"{truncate(default_name, 26)}\""
-            f" через {secs_left} сек... {bar}"
+        msg = tr(
+            "menu_autostart_line",
+            name=truncate(default_name, 26),
+            secs=secs_left,
+            bar=bar,
         )
         safe_addstr(stdscr, y, left, truncate(msg, box_w), attrs["countdown"])
         y += 1
@@ -844,7 +882,7 @@ def _draw_ui(
             stdscr,
             y,
             left,
-            truncate("     Нажми любую клавишу для отмены", box_w),
+            truncate(tr("menu_autostart_cancel_hint"), box_w),
             attrs["dim"],
         )
         y += 1
@@ -853,7 +891,7 @@ def _draw_ui(
             stdscr,
             y,
             left,
-            truncate(" [i] Автозапуск отменён. Выбери сессию вручную.", box_w),
+            truncate(tr("menu_autostart_cancelled"), box_w),
             attrs["dim"],
         )
         y += 2
@@ -866,9 +904,9 @@ def _draw_ui(
             safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
             y += 1
         if y < max_y:
-            hints = " [Up/Down,j/k] Выбор [PgUp/PgDn] Стр. [1-9] Старт [w] Настройки [q] TTY"
-            if box_w < 70:
-                hints = " [Up/Down] Выбор  [1-9] Старт  [w] Настройки  [q] TTY"
+            hints = tr("menu_hints_full")
+            if box_w < 68:
+                hints = tr("menu_hints_short")
             safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
@@ -901,8 +939,8 @@ def _curses_main(
             pass
 
     stdscr.keypad(True)
-    attrs = init_theme_colors(theme_id, stdscr)
-    applied_theme = theme_id
+    applied_theme = effective_theme_id(cfg) if cfg else theme_id
+    attrs = init_theme_colors(applied_theme, stdscr)
 
     selected_idx, default_result = _find_default_index(sessions, last_used_exec)
     scroll_offset = 0
@@ -975,7 +1013,10 @@ def _curses_main(
             return None
 
         if key in (ord("w"), ord("W")):
-            return ("Настройки", SETTINGS_OPTION_EXEC)
+            return (tr("menu_settings_label"), SETTINGS_OPTION_EXEC)
+
+        if key in (ord("p"), ord("P")):
+            return (tr("menu_power_label"), POWER_OPTION_EXEC)
 
         if key in (curses.KEY_ENTER, 10, 13):
             return sessions[selected_idx]
@@ -1022,6 +1063,9 @@ def show_menu(
     except locale.Error:
         pass
 
+    if user_settings and "language" in user_settings:
+        set_language(user_settings.get("language"))
+
     active_user = username or USERNAME
     greeting = get_greeting(active_user)
 
@@ -1035,3 +1079,214 @@ def show_menu(
         user_settings,
         allow_autostart,
     )
+
+
+# ─── 4. Меню управления питанием (клавиша `p`) ────────
+
+
+def _get_power_options() -> list[tuple[str, str, str]]:
+    return [
+        ("reboot", tr("power_reboot_title"), tr("power_reboot_desc")),
+        ("poweroff", tr("power_poweroff_title"), tr("power_poweroff_desc")),
+        ("suspend", tr("power_suspend_title"), tr("power_suspend_desc")),
+        ("cancel", tr("power_cancel_title"), tr("power_cancel_desc")),
+    ]
+
+
+def _power_menu_main(
+    stdscr: "curses.window",
+    theme_id: str,
+    user_settings: dict[str, Any] | None = None,
+    error_msg: str = "",
+) -> str | None:
+    """
+    Интерактивное меню управления питанием с подтверждением действия.
+    Возвращает 'reboot', 'poweroff', 'suspend' или None (отмена).
+    """
+    cfg = user_settings or {}
+    if "language" in cfg:
+        set_language(cfg.get("language"))
+    power_options = _get_power_options()
+    show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
+    cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    logo_lines = get_ascii_logo(
+        str(cfg.get("ascii_logo_style", ASCII_LOGO_STYLE)),
+        str(cfg.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+    )
+    show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    if hasattr(curses, "set_escdelay"):
+        try:
+            curses.set_escdelay(25)
+        except curses.error:
+            pass
+
+    stdscr.keypad(True)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(cfg) if cfg else theme_id
+    attrs = init_theme_colors(applied_theme, stdscr)
+
+    selected_idx = 0
+    pending_confirm: tuple[str, str] | None = None  # (action_id, title)
+    err_text = error_msg
+
+    while True:
+        desired_theme = effective_theme_id(cfg) if cfg else theme_id
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        if max_y < 10 or max_x < 28:
+            safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
+            stdscr.refresh()
+        else:
+            box_w = min(74, max_x - 2)
+            inner_w = box_w - 2
+            left = max(1, (max_x - box_w) // 2)
+
+            show_logo = cfg_show_logo and max_y >= 22 and box_w >= 60
+            logo_h = (len(logo_lines) + (2 if show_borders else 0)) if show_logo else 1
+            extra_h = 2 if (pending_confirm or err_text) else 0
+            footer_h = (2 if show_borders else 1) if show_hints else 0
+            total_h = logo_h + 6 + len(power_options) + extra_h + footer_h
+            y = max(0, (max_y - total_h) // 2)
+
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
+            y += 1
+
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
+            safe_addstr(
+                stdscr,
+                y,
+                left + len(heading_ptr),
+                truncate(tr("power_heading"), box_w - len(heading_ptr)),
+                attrs["greeting"],
+            )
+            y += 2
+
+            if show_borders:
+                hdr = f"+-[ {tr('power_box_title')} ]"
+                fill_t = max(0, box_w - len(hdr) - 1)
+                safe_addstr(stdscr, y, left, (hdr + ("-" * fill_t) + "+")[:box_w], attrs["border"])
+            else:
+                safe_addstr(stdscr, y, left, f"  {tr('power_box_title')}", attrs["dim"])
+            y += 1
+
+            for i, (_act, title, desc) in enumerate(power_options):
+                is_sel = i == selected_idx
+                pointer = format_pointer(pointer_style, is_sel)
+                key_label = f"[{i + 1}] "
+                right_desc = truncate(desc, max(10, inner_w // 2 - 2))
+                avail_title = max(8, inner_w - len(pointer) - len(key_label) - len(right_desc) - 2)
+                left_part = f"{pointer}{key_label}{truncate(title, avail_title)}"
+                gap = max(1, inner_w - len(left_part) - len(right_desc) - 1)
+
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                if is_sel:
+                    row = (left_part + (" " * gap) + right_desc + " ")[:inner_w]
+                    safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
+                else:
+                    safe_addstr(stdscr, y, left + 1, left_part, attrs["unselected"])
+                    safe_addstr(stdscr, y, left + 1 + len(left_part), " " * gap, attrs["unselected"])
+                    safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, right_desc, attrs["dim"])
+                    safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+
+            if show_borders:
+                safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+            y += 1
+
+            if pending_confirm:
+                _act, title = pending_confirm
+                msg = tr("power_confirm", title=title)
+                safe_addstr(stdscr, y, left, truncate(msg, box_w), attrs["countdown"])
+                y += 2
+            elif err_text:
+                safe_addstr(stdscr, y, left, truncate(f" [!] {err_text}", box_w), attrs["error"])
+                y += 2
+            else:
+                y += 1
+
+            if show_hints:
+                if show_borders and y < max_y - 1:
+                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    y += 1
+                if y < max_y:
+                    hints = tr("power_hints")
+                    safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+
+            stdscr.refresh()
+
+        key = stdscr.getch()
+        if key == curses.ERR:
+            continue
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, timeout_ms)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+
+        if pending_confirm is not None:
+            if key in (curses.KEY_ENTER, 10, 13, ord("y"), ord("Y")):
+                return pending_confirm[0]
+            if key in (27, ord("n"), ord("N"), ord("q"), ord("Q")):
+                pending_confirm = None
+            continue
+
+        if key in (ord("q"), ord("Q"), 27):
+            return None
+
+        chosen_idx: int | None = None
+        if key in (curses.KEY_ENTER, 10, 13):
+            chosen_idx = selected_idx
+        else:
+            digit_idx = _index_for_key(key, len(power_options))
+            if digit_idx is not None:
+                selected_idx = digit_idx
+                chosen_idx = digit_idx
+
+        if chosen_idx is not None:
+            act_id, act_title, _desc = power_options[chosen_idx]
+            if act_id == "cancel":
+                return None
+            pending_confirm = (act_id, act_title)
+            err_text = ""
+            continue
+
+        if key in (curses.KEY_UP, ord("k"), ord("K")):
+            selected_idx = (selected_idx - 1) % len(power_options)
+        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+            selected_idx = (selected_idx + 1) % len(power_options)
+        elif key in (curses.KEY_HOME, ord("g")):
+            selected_idx = 0
+        elif key in (curses.KEY_END, ord("G")):
+            selected_idx = len(power_options) - 1
+
+
+def show_power_menu(
+    theme_id: str = DEFAULT_THEME,
+    user_settings: dict[str, Any] | None = None,
+    error_msg: str = "",
+) -> str | None:
+    """Показывает меню управления питанием. Возвращает действие или None."""
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
+
+    return _run_curses(_power_menu_main, theme_id, user_settings, error_msg)

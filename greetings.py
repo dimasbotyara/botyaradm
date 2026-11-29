@@ -6,6 +6,8 @@ greetings.py — 100+ приветствий на русском, зависящ
 import random
 from datetime import datetime
 
+from i18n import get_language
+
 # ─── Приветствия по времени суток ──────────────────────
 # Ночь:    00:00 — 04:59
 # Раннее утро: 05:00 — 06:59
@@ -122,6 +124,92 @@ _GREETINGS = {
     ],
 }
 
+_GREETINGS_EN = {
+    "night": [
+        "Good night, {name}! Which DE/WM shall we boot?",
+        "Still awake, {name}? Pick an environment and let's go!",
+        "Silence, night, code... What are we launching, {name}?",
+        "Midnight coder {name} online! Which WM tonight?",
+        "Night session, {name}! Which desktop deserves this hour?",
+        "Stars are out and {name} is still here. What's the pick?",
+        "3 AM is prime coding time. What are we starting, {name}?",
+        "Night owls choose... What's tonight's pick, {name}?",
+        "While everyone sleeps, {name} boots a fresh desktop!",
+        "Coffee ready? Then pick your DE, {name}!",
+        "Night mode activated! What are we launching, {name}?",
+        "Moon in the sky, {name} at the TTY. Classic!",
+        "{name}, really still awake? Alright, pick your DE!",
+        "The best ideas are born at night. Which session, {name}?",
+    ],
+    "early_morning": [
+        "Early bird {name}! Which environment are we launching?",
+        "Dawn is breaking, {name}! Pick your DE/WM!",
+        "Early morning means productive morning! What's loading, {name}?",
+        "The sun isn't even up and {name} is already here!",
+        "5 AM, {name}? Respect! What are we starting?",
+        "Early start, {name}! Which session shall we bring up?",
+        "Everyone's still in bed while {name} is picking a WM!",
+        "First ray of sun, first `startx`. Your pick, {name}?",
+        "Good early morning, {name}! Your desktops await!",
+        "Dawn warriors don't sleep — they boot Linux! Right, {name}?",
+    ],
+    "morning": [
+        "Good morning, {name}! Which desktop shall we load?",
+        "Morning, {name}! What are we launching today?",
+        "Rise and shine! Pick your DE/WM, {name}!",
+        "Mornings start with a great WM, not just coffee! Right, {name}?",
+        "A fresh morning for a crisp WM! What's your choice, {name}?",
+        "Wake up → pick DE → conquer the day! Go for it, {name}!",
+        "Breakfast can wait. Which session, {name}?",
+        "Sun is shining, birds are singing, {name} is picking a WM!",
+        "Morning ritual: coffee → DE → code. What's loading, {name}?",
+        "New day, new possibilities! What are we booting, {name}?",
+        "{name} is online! Which DE are we firing up?",
+        "Good morning! Which workspace for today, {name}?",
+    ],
+    "day": [
+        "Good afternoon, {name}! Which environment shall we start?",
+        "Daytime session, {name}! Pick your DE!",
+        "Middle of the day and {name} is choosing a WM! Which one?",
+        "Lunch break? Nope, DE selection time! Go ahead, {name}!",
+        "The day is in full swing! What are we launching, {name}?",
+        "A productive day begins with the right DE, {name}!",
+        "Sun at its peak, {name} at the TTY! Make your choice!",
+        "{name}, the workday waits for no one! Which session?",
+        "Noon is a great time for a clean WM, {name}!",
+        "Time to get things done, {name}! First — pick a DE!",
+        "Daytime marathon starts now! Choose your session, {name}!",
+        "Good afternoon! Ready to dive in, {name}?",
+    ],
+    "evening": [
+        "Good evening, {name}! Which desktop are you feeling?",
+        "Evening session, {name}! What are we loading tonight?",
+        "Evening is made for your favorite WM, {name}!",
+        "Sunset, tea, code. Which environment, {name}?",
+        "The day is winding down, {name} is still going strong! Which WM?",
+        "Good evening! A cozy WM for a cozy night, {name}?",
+        "Golden hour, golden choice of DE, {name}!",
+        "Evening, {name}. Desk lamp on, terminal ready. Which session?",
+        "{name}, evenings are built for focus! Which WM?",
+        "Warm evening calls for a slick WM, {name}!",
+        "Evening ritual: DE → code → victory! Right, {name}?",
+        "Good evening, {name}! What shall we boot?",
+    ],
+    "late_evening": [
+        "Late evening, {name}! One more session — which DE?",
+        "Almost midnight, {name}. Which desktop are we starting?",
+        "Evening fading into night... What's loading, {name}?",
+        "Getting late, {name}! Who's counting? Which WM?",
+        "Between dusk and midnight — {name} picks a DE!",
+        "{name}, still up? Awesome! Which environment?",
+        "Late night vibes, {name}. A cozy WM for the night?",
+        "22:00+ and {name} is still in the zone! Which DE?",
+        "Late evening means quiet code. Which session, {name}?",
+        "Night is near, {name}. Which WM will carry you through?",
+        "{name}, sleep can wait till tomorrow. Which WM now?",
+    ],
+}
+
 # Собираем последнее показанное приветствие, чтобы не повторяться
 _last_greeting: str | None = None
 
@@ -144,15 +232,18 @@ def _get_period() -> str:
         return "late_evening"
 
 
-def get_greeting(name: str) -> str:
+def get_greeting(name: str, lang: str | None = None) -> str:
     """
-    Возвращает случайное приветствие для текущего времени суток.
+    Возвращает случайное приветствие для текущего времени суток и языка.
     Гарантирует, что подряд не будет одно и то же.
     """
     global _last_greeting
 
+    active_lang = lang if lang in ("ru", "en") else get_language()
+    table = _GREETINGS_EN if active_lang == "en" else _GREETINGS
+
     period = _get_period()
-    pool = _GREETINGS[period]
+    pool = table[period]
 
     # Если пул больше 1, исключаем последнее показанное
     if len(pool) > 1 and _last_greeting in pool:

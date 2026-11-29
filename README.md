@@ -24,13 +24,17 @@ It runs directly on **system Python** with **zero third-party dependencies** —
   - **User selection mode**: if multiple human users exist, choose whether to always ask on login or pick a default user (with 1 user, it is selected automatically).
   - **Password prompt**: optionally require system password verification (via PAM / `su`) before showing the session menu.
   - **Live theme preview**: browse all 39 themes with instant live recoloring.
-- ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, theme schedule, user handling, default user and the password prompt in one list — no wizard steps, changes apply and save instantly.
-- 🕐 **Time-of-Day Theme Schedule** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode). Press `Enter` on any hour to pick a theme with live preview. The theme switches live in the open menu when a new hour begins.
-- 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. Available both in the main theme picker and in the hourly schedule. A random theme stays stable within the hour and changes with each new hour/day.
-- 🔎 **Theme Search** — in any theme picker press `/` and start typing: the list filters as you type. Powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (fuzzy matching + `ё`/`е` normalization + **keyboard-layout fixing**: `тщкв` → `nord`, `gruvboks` → Gruvbox). Searches both theme names and descriptions. `Enter` selects, `Esc` cancels the search.
+- 🌐 **Interface Language Switch (Русский / English)** — switch language right inside Settings (`←/→` or `Enter`) or on the first step of the Setup Wizard; immediately translates every menu, theme description, ASCII logo style, and time-of-day greeting.
+- ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, theme schedule, hidden themes, interface language, ASCII logo style, UI toggles, user handling, default user, and password prompt in one list — no wizard steps, changes apply and save instantly. Includes quick fuzzy search (`/`).
+- 🕐 **Time-of-Day Theme Schedule Across All Menus** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode) and one-click schedule presets. On any hour pick **"Без изменений"** (no change), **"Установленная тема в приложении"** (app's base theme), a random mode, or any concrete theme with live preview. Works across **every** menu (main menu, settings, schedule, user picker, password prompt, power menu, setup wizard) and switches live when a new hour begins.
+- 🙈 **Hide Themes** — a multi-select **"Скрывать темы"** setting to hide all light or all dark themes, random modes, whole families (or their light/dark subsets), or individual themes (with `/` search). Hidden themes are omitted from pickers and excluded from random theme pools.
+- 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. Available both in the main theme picker and in the hourly schedule. A random theme stays stable within the hour, changes with each new hour/day, and respects hidden themes.
+- 🔎 **Theme & Settings Search** — in any theme picker, in Hide Themes, and in Settings press `/` and start typing: the list filters as you type. Powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (fuzzy matching + `ё`/`е` normalization + **keyboard-layout fixing**: `тщкв` → `nord`, `gruvboks` → Gruvbox). `Enter` selects, `Esc` cancels the search.
+- ⏻ **Power Menu (`p`)** — reboot, poweroff, or suspend directly from the main menu with confirmation.
+- 🖼️ **ASCII Logo Collection** — built-in styles (`classic`, `block`, `slant`, `mini`, `cyber`, `linux`, `cat`, `arch`) plus a custom ASCII text generator (up to 12 characters, Latin & Cyrillic).
 - 🔄 **Auto-Restart After Update** — the `git pull` update check in Settings automatically restarts botyaradm when an update actually changed files, applying the new code with no manual steps.
 - 🕰️ **Proper 12h Clock** — the clock shows a correct `AM`/`PM` suffix in any locale (previously the suffix vanished in the Russian `ru_RU.UTF-8` locale due to `strftime("%p")` behavior).
-- 🧹 **Clean Terminal Before & After** — clears the terminal before starting the TUI and cleanly clears it upon exiting or launching a session.
+- 🧹 **Always-Clean Terminal Before & After** — automatically clears the terminal before starting the TUI and upon exiting or launching a session.
 - 🔍 **Automatic DE/WM Detection** — scans `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, and falls back to 35+ known DE/WM binaries in `PATH` (`KNOWN_SESSIONS`).
 - ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `~/.config/botyaradm/history.json`, placing your most recently and frequently used sessions at the top.
 - ⏱️ **Live Auto-Launch Countdown** — automatically starts your last used DE/WM after a configurable timeout (default `5` seconds) with a real-time ASCII progress bar (`[########..]`); press any key to cancel.
@@ -241,7 +245,9 @@ Or add a convenient alias in your shell config (`fish`: `alias dm="python3 ~/.co
 | `Home` / `End` or `g` / `G` | Jump to first / last item |
 | `PgUp` / `PgDn` | Scroll page up / down |
 | `Enter` | Launch selected DE/WM |
-| `w` | Open the Settings menu (theme, user, password) |
+| `w` | Open the Settings menu (theme, schedule, hidden themes, user, password) |
+| `p` | Open the Power menu (reboot / poweroff / suspend) |
+| `/` | Search themes, theme filters, or settings (`botyaramatch`) |
 | `Any key` (during timer) | Cancel auto-launch countdown |
 | `q` / `Esc` / `Ctrl+C` | Exit cleanly into TTY |
 
@@ -257,12 +263,14 @@ botyaradm can automatically switch the color theme depending on the hour of day.
    - the first row is the **"Use theme schedule"** toggle (`Enter` or `Space` — on/off);
    - then 24 hour rows: `00:00`, `01:00`, … `23:00` (in 12h mode — `12:00 AM`, `01:00 AM`, … `11:00 PM`);
    - press `Enter` on any hour to choose the theme for that hour;
+   - **"Готовые пресеты расписания"** — apply ready-made schedules in one click;
    - the last row clears all hours.
 4. The theme picker offers:
    - **"Без изменений" (No change)** — keep the previous hour's theme (the default);
+   - **"Установленная тема в приложении"** — revert to the app's configured base theme;
    - **random modes**: "Random theme", "Random (light only)", "Random (dark only)";
    - **random family themes**: "Random: Catppuccin", "Random light: Gruvbox", "Random dark: Ayu", etc.;
-   - any of the 39 concrete themes.
+   - any of the visible (non-hidden) concrete themes.
 
 Every choice has a live color preview as you scroll with the arrow keys.
 
@@ -303,7 +311,6 @@ Key options in [`config.py`](config.py):
 - `SHOW_ASCII_LOGO` — toggle the ASCII header banner in the TUI.
 - `SHOW_SESSION_TYPE` — show `[X11]`, `[Wayland]`, and `[TTY]` tags.
 - `SHOW_STATUS_BAR` — show clock, username, and detected session count.
-- `CLEAR_TERMINAL` — clear the terminal before startup and after exit (`True` / `False`).
 - `DEFAULT_THEME` — default theme ID before running the Setup Wizard (`"botyaradm_classic"`).
 - `KNOWN_SESSIONS` — fallback command-to-name dictionary for DEs/WMs without `.desktop` files.
 

@@ -17,10 +17,11 @@ from datetime import datetime
 from typing import Any
 
 from ascii_art import (
-    ASCII_LOGO_STYLES,
+    ASCII_CUSTOM_MAX_LEN,
     ASCII_LOGO_STYLE_IDS,
-    ASCII_LOGO_STYLE_NAMES,
     get_ascii_logo,
+    get_ascii_logo_styles,
+    get_ascii_style_name,
     render_custom_text,
 )
 from config import (
@@ -28,8 +29,8 @@ from config import (
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     AUTO_SELECT_TIMEOUT_OPTIONS,
+    DEFAULT_LANGUAGE,
     DEFAULT_THEME,
-    LAST_MARKER,
     POINTER_STYLE,
     POINTER_STYLES,
     SHOW_BORDERS,
@@ -37,14 +38,35 @@ from config import (
     TIME_FORMAT,
     TTY_OPTION_EXEC,
 )
+from fuzzy_search import filter_indices
+from i18n import (
+    LANGUAGE_NAMES,
+    LANGUAGE_OPTIONS,
+    SUPPORTED_LANGUAGES,
+    get_last_marker,
+    get_pointer_styles,
+    get_tty_option_name,
+    plural,
+    set_language,
+    tr,
+)
 from settings import default_settings, save_settings
 from setup_wizard import _prompt_step
 from themes import (
+    APP_THEME_SPEC,
     THEME_ORDER,
     THEMES,
+    are_random_themes_hidden,
+    build_hidden_theme_options,
     build_theme_picker_options,
+    effective_theme_id,
+    format_hidden_themes_summary,
+    get_theme_schedule_presets,
+    get_visible_theme_ids,
     init_theme_colors,
+    is_rule_covered_by_others,
     reset_tty_palette,
+    resolve_hidden_theme_ids,
     resolve_schedule_for_hour,
     resolve_theme_spec,
     theme_spec_name,
@@ -69,19 +91,31 @@ def _draw_settings_box(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
-    banner_left: str = " [ botyaradm // Настройки ]",
+    banner_left: str | None = None,
     banner_right: str = "[w] ",
-    heading: str = "Настройки botyaradm",
-    subtitle: str = "   Изменения сохраняются сразу · Esc — вернуться в меню",
-    list_title_base: str = "Настройки",
+    heading: str | None = None,
+    subtitle: str | None = None,
+    list_title_base: str | None = None,
     hints: str | None = None,
+    searchable: bool = False,
+    search_mode: bool = False,
+    search_query: str = "",
 ) -> int:
     """Отрисовывает экран меню настроек. Возвращает число видимых строк."""
+    if banner_left is None:
+        banner_left = tr("settings_banner")
+    if heading is None:
+        heading = tr("settings_heading")
+    if subtitle is None:
+        subtitle = tr("settings_subtitle")
+    if list_title_base is None:
+        list_title_base = tr("settings_list_title")
+
     stdscr.erase()
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 10 or max_x < 28:
-        safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -137,12 +171,27 @@ def _draw_settings_box(
     )
     y += 1
     safe_addstr(stdscr, y, left, truncate(subtitle, box_w), attrs["dim"])
-    y += 2
+    y += 1
+
+    if searchable:
+        if search_mode:
+            search_line = tr("found_count", query=search_query, count=len(rows))
+            safe_addstr(stdscr, y, left, truncate(search_line, box_w), attrs["accent"])
+        else:
+            safe_addstr(
+                stdscr,
+                y,
+                left,
+                truncate(tr("settings_search_prompt"), box_w),
+                attrs["dim"],
+            )
+    y += 1
 
     # ─── 3. Список настроек ────────────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
+    counter = f"{selected_idx + 1}/{len(rows)}" if rows else "0/0"
     if show_borders:
-        list_title = f"+-[ {list_title_base} ({selected_idx + 1}/{len(rows)}) ]"
+        list_title = f"+-[ {list_title_base} ({counter}) ]"
         fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
         safe_addstr(
             stdscr,
@@ -152,7 +201,7 @@ def _draw_settings_box(
             attrs["border"],
         )
     else:
-        list_title = f"  {list_title_base} ({selected_idx + 1}/{len(rows)})"
+        list_title = f"  {list_title_base} ({counter})"
         gap_top = max(1, box_w - len(list_title) - len(top_scroll))
         safe_addstr(
             stdscr,
@@ -163,58 +212,76 @@ def _draw_settings_box(
         )
     y += 1
 
-    end_idx = min(len(rows), scroll_offset + visible_items)
-    for i in range(scroll_offset, end_idx):
-        row = rows[i]
-        label: str = row["label"]
-        value: str = row["value"]
-        enabled: bool = row["enabled"]
-        is_sel = i == selected_idx
-
-        pointer = format_pointer(pointer_style, is_sel)
-        shortcut = str(i + 1) if i < 9 else ("0" if i == 9 else " ")
-        key_tag = f"[{shortcut}] " if shortcut != " " else "    "
-
-        right_value = truncate(value, max(10, inner_w // 2 - 2))
-        avail_label = max(
-            8,
-            inner_w - len(pointer) - len(key_tag) - (len(right_value) + 2 if right_value else 1),
-        )
-        left_part = f"{pointer}{key_tag}{truncate(label, avail_label)}"
-        gap = max(1, inner_w - len(left_part) - len(right_value) - 1)
-
+    if not rows:
+        empty_msg = tr("empty_search")
         if show_borders:
             safe_addstr(stdscr, y, left, "|", attrs["border"])
-        if is_sel:
-            row_text = (left_part + (" " * gap) + right_value + " ")[:inner_w]
-            if len(row_text) < inner_w:
-                row_text += " " * (inner_w - len(row_text))
-            safe_addstr(stdscr, y, left + 1, row_text, attrs["selected"])
-        else:
-            label_attr = attrs["unselected"] if enabled else attrs["dim"]
-            value_attr = attrs["accent"] if enabled else attrs["dim"]
-            safe_addstr(stdscr, y, left + 1, left_part, label_attr)
-            safe_addstr(
-                stdscr,
-                y,
-                left + 1 + len(left_part),
-                " " * gap,
-                label_attr,
-            )
-            if right_value:
-                safe_addstr(
-                    stdscr,
-                    y,
-                    left + 1 + len(left_part) + gap,
-                    right_value,
-                    value_attr,
-                )
-            safe_addstr(stdscr, y, left + box_w - 2, " ", label_attr)
+        safe_addstr(
+            stdscr,
+            y,
+            left + 1,
+            truncate(empty_msg, inner_w).ljust(inner_w),
+            attrs["dim"],
+        )
         if show_borders:
             safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
         y += 1
+        end_idx = 0
+    else:
+        end_idx = min(len(rows), scroll_offset + visible_items)
+        for i in range(scroll_offset, end_idx):
+            row = rows[i]
+            label: str = row["label"]
+            value: str = row["value"]
+            enabled: bool = row["enabled"]
+            is_sel = i == selected_idx
 
-    hidden_below = len(rows) - end_idx
+            pointer = format_pointer(pointer_style, is_sel)
+            shortcut = str(i + 1) if (not search_mode and i < 9) else (
+                "0" if (not search_mode and i == 9) else " "
+            )
+            key_tag = f"[{shortcut}] " if shortcut != " " else "    "
+
+            right_value = truncate(value, max(10, inner_w // 2 - 2))
+            avail_label = max(
+                8,
+                inner_w - len(pointer) - len(key_tag) - (len(right_value) + 2 if right_value else 1),
+            )
+            left_part = f"{pointer}{key_tag}{truncate(label, avail_label)}"
+            gap = max(1, inner_w - len(left_part) - len(right_value) - 1)
+
+            if show_borders:
+                safe_addstr(stdscr, y, left, "|", attrs["border"])
+            if is_sel:
+                row_text = (left_part + (" " * gap) + right_value + " ")[:inner_w]
+                if len(row_text) < inner_w:
+                    row_text += " " * (inner_w - len(row_text))
+                safe_addstr(stdscr, y, left + 1, row_text, attrs["selected"])
+            else:
+                label_attr = attrs["unselected"] if enabled else attrs["dim"]
+                value_attr = attrs["accent"] if enabled else attrs["dim"]
+                safe_addstr(stdscr, y, left + 1, left_part, label_attr)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + 1 + len(left_part),
+                    " " * gap,
+                    label_attr,
+                )
+                if right_value:
+                    safe_addstr(
+                        stdscr,
+                        y,
+                        left + 1 + len(left_part) + gap,
+                        right_value,
+                        value_attr,
+                    )
+                safe_addstr(stdscr, y, left + box_w - 2, " ", label_attr)
+            if show_borders:
+                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            y += 1
+
+    hidden_below = max(0, len(rows) - end_idx)
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
     if show_borders:
         fill_b = max(0, inner_w - len(bot_scroll))
@@ -241,11 +308,16 @@ def _draw_settings_box(
             safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
             y += 1
         if y < max_y:
-            hint_text = hints
-            if hint_text is None:
-                hint_text = " [Up/Down,j/k] Выбор  [Enter] Изменить  [←/→] Перекл.  [Esc] Назад"
-                if box_w < 64:
-                    hint_text = " [Up/Down] Выбор  [Enter] Изменить  [Esc] Назад"
+            if search_mode:
+                hint_text = tr("settings_hints_search")
+                if box_w < 72:
+                    hint_text = tr("settings_hints_search_short")
+            else:
+                hint_text = hints
+                if hint_text is None:
+                    hint_text = tr("settings_hints_normal")
+                    if box_w < 70:
+                        hint_text = tr("settings_hints_normal_short")
             safe_addstr(stdscr, y, left, truncate(hint_text, box_w), attrs["dim"])
 
     stdscr.refresh()
@@ -260,6 +332,7 @@ def _hidden_sessions_screen(
     show_borders: bool,
     pointer_style: str,
     show_hints: bool,
+    theme_resolver: Callable[[], str] | None = None,
 ) -> list[str]:
     """
     Подэкран выбора скрытых DE/WM и TTY (чекбоксы).
@@ -270,12 +343,21 @@ def _hidden_sessions_screen(
     selected_idx = 0
     scroll_offset = 0
     warning_msg = ""
+    timeout_ms = 1000 if theme_resolver is not None else -1
+    applied_theme = theme_resolver() if theme_resolver is not None else None
+    stdscr.timeout(timeout_ms)
 
     while True:
+        if theme_resolver is not None:
+            desired_theme = theme_resolver()
+            if desired_theme != applied_theme:
+                attrs = init_theme_colors(desired_theme, stdscr)
+                applied_theme = desired_theme
+
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
         if max_y < 10 or max_x < 28:
-            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+            safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
             stdscr.refresh()
             visible_items = 1
         else:
@@ -300,8 +382,8 @@ def _hidden_sessions_screen(
             total_h = fixed_h + visible_items
             y = max(0, (max_y - total_h) // 2)
 
-            banner_left = " [ botyaradm // Скрытие DE/WM ]"
-            banner_right = f"[Скрыто: {len(hidden_set)}] "
+            banner_left = tr("hs_banner")
+            banner_right = f"[{tr('hidden_n', n=len(hidden_set))}] "
             gap_b = max(1, inner_w - len(banner_left) - len(banner_right))
             banner_mid = (banner_left + (" " * gap_b) + banner_right)[:inner_w]
             if show_borders:
@@ -324,7 +406,7 @@ def _hidden_sessions_screen(
                 stdscr,
                 y,
                 left + len(heading_ptr),
-                truncate("Отметь пункты, которые нужно скрыть из главного меню", box_w - len(heading_ptr)),
+                truncate(tr("hs_heading"), box_w - len(heading_ptr)),
                 attrs["greeting"],
             )
             y += 1
@@ -341,14 +423,14 @@ def _hidden_sessions_screen(
                     stdscr,
                     y,
                     left,
-                    truncate("   [x] Скрыто  [ ] Показано · Минимум 1 пункт должен остаться", box_w),
+                    truncate(tr("hs_subtitle"), box_w),
                     attrs["dim"],
                 )
             y += 2
 
             top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
             if show_borders:
-                hdr = "+-[ Сессии ]"
+                hdr = f"+-[ {tr('hs_list_title')} ]"
                 fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(
                     stdscr,
@@ -358,7 +440,7 @@ def _hidden_sessions_screen(
                     attrs["border"],
                 )
             else:
-                hdr = "  Сессии"
+                hdr = f"  {tr('hs_list_title')}"
                 gap_t = max(1, box_w - len(hdr) - len(top_scroll))
                 safe_addstr(
                     stdscr,
@@ -376,7 +458,7 @@ def _hidden_sessions_screen(
                     stdscr,
                     y,
                     left + 1,
-                    truncate("   Нет обнаруженных DE/WM.", inner_w).ljust(inner_w),
+                    truncate(tr("hs_empty"), inner_w).ljust(inner_w),
                     attrs["dim"],
                 )
                 if show_borders:
@@ -387,13 +469,14 @@ def _hidden_sessions_screen(
                 end_idx = min(len(items), scroll_offset + visible_items)
                 for i in range(scroll_offset, end_idx):
                     name, cmd = items[i]
+                    shown_name = get_tty_option_name() if cmd == TTY_OPTION_EXEC else name
                     is_sel = i == selected_idx
                     is_hidden = cmd in hidden_set
                     pointer = format_pointer(pointer_style, is_sel)
                     box_mark = "[x] " if is_hidden else "[ ] "
-                    status_tag = "Скрыто" if is_hidden else "Видно"
+                    status_tag = tr("status_hidden") if is_hidden else tr("status_visible")
                     avail_name = max(8, inner_w - len(pointer) - len(box_mark) - len(status_tag) - 2)
-                    left_part = f"{pointer}{box_mark}{truncate(name, avail_name)}"
+                    left_part = f"{pointer}{box_mark}{truncate(shown_name, avail_name)}"
                     gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
 
                     if show_borders:
@@ -438,16 +521,18 @@ def _hidden_sessions_screen(
                     safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
                     y += 1
                 if y < max_y:
-                    hints = " [Up/Down,j/k] Выбор  [Space/Enter] Скрыть/Показать  [Esc] Назад"
+                    hints = tr("hs_hints")
                     safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
         if key == 3:
@@ -465,7 +550,7 @@ def _hidden_sessions_screen(
             else:
                 visible_now = sum(1 for _n, c in items if c not in hidden_set)
                 if visible_now <= 1:
-                    warning_msg = "Нельзя скрыть последний оставшийся пункт!"
+                    warning_msg = tr("hs_warn_last")
                 else:
                     hidden_set.add(cmd)
                     warning_msg = ""
@@ -485,11 +570,394 @@ def _hidden_sessions_screen(
             selected_idx = min(len(items) - 1, selected_idx + visible_items)
 
 
+def _hidden_themes_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    result: dict[str, Any],
+    apply_and_save: Callable[[], None],
+    show_borders: bool,
+    pointer_style: str,
+    show_hints: bool,
+) -> None:
+    """
+    Подэкран «Скрывать темы» с мультивыбором (чекбоксы):
+      - групповые фильтры: светлые, тёмные, случайные режимы, семейства;
+      - все конкретные темы;
+      - поиск [/] через botyaramatch;
+      - [c] сбросить все фильтры;
+      - защита от скрытия всех 39 тем (минимум 1 тема должна остаться).
+    Изменения применяются и сохраняются мгновенно.
+    """
+    options = build_hidden_theme_options()
+    search_corpus = [(label, desc) for _rule, label, desc in options]
+    ordered_rules = [rule for rule, _label, _desc in options]
+    active_rules: set[str] = set(result.get("hidden_themes", []))
+
+    selected_idx = 0
+    scroll_offset = 0
+    warning_msg = ""
+    query = ""
+    search_mode = False
+
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(result)
+
+    def _sync_rules() -> None:
+        # Сохраняем в каноническом порядке списка опций.
+        result["hidden_themes"] = [r for r in ordered_rules if r in active_rules]
+        apply_and_save()
+
+    while True:
+        desired_theme = effective_theme_id(result)
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
+        if query:
+            view_indices = filter_indices(query, search_corpus)
+        else:
+            view_indices = list(range(len(options)))
+        view_count = len(view_indices)
+        selected_idx = max(0, min(selected_idx, view_count - 1)) if view_count else 0
+
+        hidden_ids = resolve_hidden_theme_ids(active_rules)
+
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        if max_y < 10 or max_x < 28:
+            safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
+            stdscr.refresh()
+            visible_items = 1
+        else:
+            box_w = min(74, max_x - 2)
+            inner_w = box_w - 2
+            left = max(1, (max_x - box_w) // 2)
+
+            header_h = 4 if show_borders else 2
+            footer_h = (2 if show_borders else 1) if show_hints else 0
+            fixed_h = header_h + 2 + footer_h + 2
+            avail_items = max(1, max_y - fixed_h)
+            visible_items = min(max(1, view_count), avail_items)
+
+            if view_count:
+                if selected_idx < scroll_offset:
+                    scroll_offset = selected_idx
+                elif selected_idx >= scroll_offset + visible_items:
+                    scroll_offset = max(0, selected_idx - visible_items + 1)
+                max_scroll = max(0, view_count - visible_items)
+                scroll_offset = max(0, min(scroll_offset, max_scroll))
+            else:
+                scroll_offset = 0
+
+            total_h = fixed_h + visible_items
+            y = max(0, (max_y - total_h) // 2)
+
+            banner_left = tr("ht_banner")
+            banner_right = f"[{tr('hidden_n_of_m', n=len(hidden_ids), m=len(THEME_ORDER))}] "
+            gap_b = max(1, inner_w - len(banner_left) - len(banner_right))
+            banner_mid = (banner_left + (" " * gap_b) + banner_right)[:inner_w]
+            if show_borders:
+                top_border = "+" + "=" * inner_w + "+"
+                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                y += 1
+                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                y += 1
+            else:
+                safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
+                y += 1
+
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
+            safe_addstr(
+                stdscr,
+                y,
+                left + len(heading_ptr),
+                truncate(tr("ht_heading"), box_w - len(heading_ptr)),
+                attrs["greeting"],
+            )
+            y += 1
+            if warning_msg:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate(f"   [!] {warning_msg}", box_w),
+                    attrs["error"],
+                )
+            else:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate(tr("ht_subtitle"), box_w),
+                    attrs["dim"],
+                )
+            y += 1
+
+            if search_mode:
+                search_line = tr("found_count", query=query, count=view_count)
+                safe_addstr(stdscr, y, left, truncate(search_line, box_w), attrs["accent"])
+            else:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate(tr("ht_search_prompt"), box_w),
+                    attrs["dim"],
+                )
+            y += 1
+
+            top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
+            counter = f"{selected_idx + 1}/{view_count}" if view_count else "0/0"
+            ht_title = tr("ht_list_title", counter=counter)
+            if show_borders:
+                hdr = f"+-[ {ht_title} ]"
+                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            else:
+                hdr = f"  {ht_title}"
+                gap_t = max(1, box_w - len(hdr) - len(top_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    (hdr + (" " * gap_t) + top_scroll)[:box_w],
+                    attrs["dim"],
+                )
+            y += 1
+
+            if not view_count:
+                empty_msg = tr("empty_search")
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + 1,
+                    truncate(empty_msg, inner_w).ljust(inner_w),
+                    attrs["dim"],
+                )
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+                end_idx = 0
+            else:
+                end_idx = min(view_count, scroll_offset + visible_items)
+                for i in range(scroll_offset, end_idx):
+                    rule, label, _desc = options[view_indices[i]]
+                    is_sel = i == selected_idx
+                    is_direct = rule in active_rules
+                    is_covered = is_rule_covered_by_others(rule, active_rules)
+
+                    pointer = format_pointer(pointer_style, is_sel)
+                    if is_direct:
+                        box_mark = "[x] "
+                        status_tag = tr("status_hidden")
+                    elif is_covered:
+                        box_mark = "[-] "
+                        status_tag = tr("status_via_filter")
+                    else:
+                        box_mark = "[ ] "
+                        status_tag = tr("status_visible")
+
+                    avail_name = max(8, inner_w - len(pointer) - len(box_mark) - len(status_tag) - 2)
+                    left_part = f"{pointer}{box_mark}{truncate(label, avail_name)}"
+                    gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
+
+                    if show_borders:
+                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    if is_sel:
+                        row = (left_part + (" " * gap) + status_tag + " ")[:inner_w]
+                        safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
+                    else:
+                        row_attr = attrs["dim"] if (is_direct or is_covered) else attrs["unselected"]
+                        if is_direct:
+                            tag_attr = attrs["error"]
+                        elif is_covered:
+                            tag_attr = attrs["dim"]
+                        else:
+                            tag_attr = attrs["accent"]
+                        safe_addstr(stdscr, y, left + 1, left_part, row_attr)
+                        safe_addstr(stdscr, y, left + 1 + len(left_part), " " * gap, row_attr)
+                        safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, status_tag, tag_attr)
+                        safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
+                    if show_borders:
+                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    y += 1
+
+            hidden_below = max(0, view_count - end_idx)
+            bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
+            if show_borders:
+                fill_b = max(0, inner_w - len(bot_scroll))
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    attrs["border"],
+                )
+            elif bot_scroll:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + max(0, box_w - len(bot_scroll)),
+                    bot_scroll,
+                    attrs["dim"],
+                )
+            y += 1
+
+            if show_hints:
+                if show_borders and y < max_y - 1:
+                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    y += 1
+                if y < max_y:
+                    if search_mode:
+                        hints = tr("ht_hints_search")
+                        if box_w < 72:
+                            hints = tr("ht_hints_search_short")
+                    else:
+                        hints = tr("ht_hints_normal")
+                        if box_w < 72:
+                            hints = tr("ht_hints_normal_short")
+                    safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+
+            stdscr.refresh()
+
+        try:
+            raw_key = stdscr.get_wch()
+        except curses.error:
+            continue
+        key = ord(raw_key) if isinstance(raw_key, str) else raw_key
+
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, timeout_ms)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+
+        def _toggle_selected() -> None:
+            nonlocal warning_msg
+            if not view_count:
+                return
+            rule = options[view_indices[selected_idx]][0]
+            if rule in active_rules:
+                active_rules.remove(rule)
+                warning_msg = ""
+                _sync_rules()
+            else:
+                candidate = active_rules | {rule}
+                if len(resolve_hidden_theme_ids(candidate)) >= len(THEME_ORDER):
+                    warning_msg = tr("ht_warn_all")
+                else:
+                    active_rules.add(rule)
+                    warning_msg = ""
+                    _sync_rules()
+
+        if search_mode:
+            if key == 27:
+                search_mode = False
+                query = ""
+                selected_idx = 0
+                scroll_offset = 0
+                warning_msg = ""
+                continue
+            if key in (curses.KEY_ENTER, 10, 13):
+                _toggle_selected()
+                continue
+            if key in (curses.KEY_BACKSPACE, 127, 8):
+                query = query[:-1]
+                selected_idx = 0
+                scroll_offset = 0
+                warning_msg = ""
+                if not query:
+                    search_mode = False
+                continue
+            if key == 21:  # Ctrl+U
+                query = ""
+                search_mode = False
+                selected_idx = 0
+                scroll_offset = 0
+                warning_msg = ""
+                continue
+            if key in (curses.KEY_UP, curses.KEY_DOWN) and view_count:
+                if key == curses.KEY_UP:
+                    selected_idx = (selected_idx - 1) % view_count
+                else:
+                    selected_idx = (selected_idx + 1) % view_count
+                warning_msg = ""
+                continue
+            if 32 <= key <= 126 or key >= 160:
+                try:
+                    ch = chr(key)
+                except ValueError:
+                    continue
+                if ch.isprintable():
+                    query += ch
+                    selected_idx = 0
+                    scroll_offset = 0
+                    warning_msg = ""
+                continue
+            continue
+
+        if key == ord("/"):
+            search_mode = True
+            query = ""
+            selected_idx = 0
+            scroll_offset = 0
+            warning_msg = ""
+            continue
+        if key in (ord("q"), ord("Q"), 27):
+            return
+        if key in (ord("c"), ord("C")):
+            if active_rules:
+                active_rules.clear()
+                warning_msg = ""
+                _sync_rules()
+            continue
+        if key in (curses.KEY_ENTER, 10, 13, ord(" ")):
+            _toggle_selected()
+            continue
+        if view_count:
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected_idx = (selected_idx - 1) % view_count
+                warning_msg = ""
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+                selected_idx = (selected_idx + 1) % view_count
+                warning_msg = ""
+            elif key in (curses.KEY_HOME, ord("g")):
+                selected_idx = 0
+                warning_msg = ""
+            elif key in (curses.KEY_END, ord("G")):
+                selected_idx = view_count - 1
+                warning_msg = ""
+            elif key == curses.KEY_PPAGE:
+                selected_idx = max(0, selected_idx - visible_items)
+                warning_msg = ""
+            elif key == curses.KEY_NPAGE:
+                selected_idx = min(view_count - 1, selected_idx + visible_items)
+                warning_msg = ""
+
+
 def _git_update_screen(
     stdscr: "curses.window",
     attrs: dict[str, int],
     show_borders: bool,
     pointer_style: str,
+    theme_resolver: Callable[[], str] | None = None,
 ) -> bool:
     """
     Экран ручной проверки обновлений через `git pull`.
@@ -498,6 +966,7 @@ def _git_update_screen(
     Возвращает True, если обновление изменило файлы и нужен автоперезапуск.
     """
     restart_needed = False
+    applied_theme = theme_resolver() if theme_resolver is not None else None
 
     def _render(status_title: str, message: str, msg_attr: int, done: bool) -> None:
         stdscr.erase()
@@ -522,7 +991,7 @@ def _git_update_screen(
                 stdscr,
                 y,
                 left + 1,
-                truncate(" [ botyaradm // Обновление через git pull ]", inner_w).ljust(inner_w),
+                truncate(tr("git_banner"), inner_w).ljust(inner_w),
                 attrs["accent"],
             )
             safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
@@ -534,7 +1003,7 @@ def _git_update_screen(
                 stdscr,
                 y,
                 left + 1,
-                truncate(" [ botyaradm // Обновление через git pull ]", inner_w),
+                truncate(tr("git_banner"), inner_w),
                 attrs["accent"],
             )
             y += 1
@@ -557,36 +1026,51 @@ def _git_update_screen(
         if done:
             y += 1
             done_hint = (
-                " Нажми любую клавишу — botyaradm перезапустится..."
+                tr("git_press_restart")
                 if restart_needed
-                else " Нажми любую клавишу для возврата в настройки..."
+                else tr("git_press_back")
             )
             safe_addstr(stdscr, y, left, truncate(done_hint, box_w), attrs["dim"])
 
         stdscr.refresh()
 
     _render(
-        "Проверка обновлений...",
-        "Проверяем подключение к интернету и выполняем git pull --ff-only...",
+        tr("git_checking_title"),
+        tr("git_checking_msg"),
         attrs["countdown"],
         done=False,
     )
 
     ok, message, changed = run_git_update()
     restart_needed = ok and changed
+    done_title = tr("git_done_ok") if ok else tr("git_done_err")
     _render(
-        "Обновление завершено" if ok else "Не удалось обновиться",
+        done_title,
         message,
         attrs["accent"] if ok else attrs["error"],
         done=True,
     )
 
-    stdscr.timeout(-1)
+    timeout_ms = 1000 if theme_resolver is not None else -1
+    stdscr.timeout(timeout_ms)
     while True:
+        if theme_resolver is not None:
+            desired_theme = theme_resolver()
+            if desired_theme != applied_theme:
+                attrs = init_theme_colors(desired_theme, stdscr)
+                applied_theme = desired_theme
+                _render(
+                    done_title,
+                    message,
+                    attrs["accent"] if ok else attrs["error"],
+                    done=True,
+                )
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             _render(
-                "Обновление завершено" if ok else "Не удалось обновиться",
+                done_title,
                 message,
                 attrs["accent"] if ok else attrs["error"],
                 done=True,
@@ -605,25 +1089,35 @@ def _ascii_style_screen(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
+    theme_resolver: Callable[[], str] | None = None,
 ) -> str | None:
     """
     Экран выбора стиля ASCII-арта с живым предпросмотром логотипа.
     Возвращает выбранный style_id или None при отмене.
     """
+    styles_list = get_ascii_logo_styles()
     selected_idx = (
         ASCII_LOGO_STYLE_IDS.index(current_style)
         if current_style in ASCII_LOGO_STYLE_IDS
         else 0
     )
     scroll_offset = 0
-    stdscr.timeout(-1)
+    timeout_ms = 1000 if theme_resolver is not None else -1
+    applied_theme = theme_resolver() if theme_resolver is not None else None
+    stdscr.timeout(timeout_ms)
 
     while True:
+        if theme_resolver is not None:
+            desired_theme = theme_resolver()
+            if desired_theme != applied_theme:
+                attrs = init_theme_colors(desired_theme, stdscr)
+                applied_theme = desired_theme
+
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
 
         if max_y < 14 or max_x < 40:
-            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+            safe_addstr(stdscr, 0, 0, tr("term_too_small"), attrs["countdown"])
             stdscr.refresh()
             visible_items = 1
         else:
@@ -637,20 +1131,20 @@ def _ascii_style_screen(
 
             footer_h = (2 if show_borders else 1) if show_hints else 0
             fixed_h = 4 + preview_h + 2 + footer_h
-            visible_items = min(len(ASCII_LOGO_STYLES), max(1, max_y - fixed_h))
+            visible_items = min(len(styles_list), max(1, max_y - fixed_h))
 
             if selected_idx < scroll_offset:
                 scroll_offset = selected_idx
             elif selected_idx >= scroll_offset + visible_items:
                 scroll_offset = max(0, selected_idx - visible_items + 1)
-            max_scroll = max(0, len(ASCII_LOGO_STYLES) - visible_items)
+            max_scroll = max(0, len(styles_list) - visible_items)
             scroll_offset = max(0, min(scroll_offset, max_scroll))
 
             total_h = fixed_h + visible_items
             y = max(0, (max_y - total_h) // 2)
 
             # Заголовок
-            title_bar = "[ Стиль ASCII-логотипа ]"
+            title_bar = tr("ascii_style_title")
             if show_borders:
                 side = max(1, (box_w - len(title_bar) - 2) // 2)
                 bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
@@ -659,18 +1153,19 @@ def _ascii_style_screen(
                 safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
             y += 2
 
-            # Живой предпросмотр ASCII-арта
+            # Живой предпросмотр ASCII-арта (центрируем весь блок целиком)
             if show_borders:
-                p_top = "+-[ Предпросмотр ]-" + ("-" * max(0, box_w - 20)) + "+"
+                p_hdr = f"+-[ {tr('ascii_preview_hdr')} ]-"
+                p_top = p_hdr + ("-" * max(0, box_w - len(p_hdr) - 1)) + "+"
                 safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
                 y += 1
+            max_logo_w = max((len(line) for line in preview_lines), default=0)
+            pad_left = max(0, inner_w - max_logo_w) // 2
             for pline in preview_lines:
-                pad_total = max(0, inner_w - len(pline))
-                pad_left = pad_total // 2
-                row_text = (" " * pad_left) + pline
+                row_text = ((" " * pad_left) + pline)[:inner_w].ljust(inner_w)
                 if show_borders:
                     safe_addstr(stdscr, y, left, "|", attrs["border"])
-                safe_addstr(stdscr, y, left + 1, row_text[:inner_w].ljust(inner_w), attrs["accent"])
+                safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
                 if show_borders:
                     safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
                 y += 1
@@ -682,14 +1177,14 @@ def _ascii_style_screen(
             # Список стилей
             if show_borders:
                 top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-                hdr = "+-[ Выбери стиль ]-"
+                hdr = f"+-[ {tr('ascii_choose_style')} ]-"
                 fill = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(stdscr, y, left, (hdr + ("-" * fill) + top_scroll + "+")[:box_w], attrs["border"])
             y += 1
 
-            end_idx = min(len(ASCII_LOGO_STYLES), scroll_offset + visible_items)
+            end_idx = min(len(styles_list), scroll_offset + visible_items)
             for i in range(scroll_offset, end_idx):
-                _sid, sname, sdesc = ASCII_LOGO_STYLES[i]
+                _sid, sname, sdesc = styles_list[i]
                 is_sel = i == selected_idx
                 ptr = format_pointer(pointer_style, is_sel)
                 left_part = f"{ptr}{sname}"
@@ -710,23 +1205,25 @@ def _ascii_style_screen(
                 y += 1
 
             if show_borders:
-                hidden_below = len(ASCII_LOGO_STYLES) - end_idx
+                hidden_below = len(styles_list) - end_idx
                 bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
                 fill_b = max(0, inner_w - len(bot_scroll))
                 safe_addstr(stdscr, y, left, ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w], attrs["border"])
                 y += 1
 
             if show_hints and y < max_y:
-                hints = " [Up/Down,j/k] Выбор  [Enter] Применить  [Esc/q] Назад"
+                hints = tr("ascii_style_hints")
                 safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
             stdscr.refresh()
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
         if key == 3:
@@ -736,13 +1233,13 @@ def _ascii_style_screen(
         if key in (curses.KEY_ENTER, 10, 13):
             return ASCII_LOGO_STYLE_IDS[selected_idx]
         if key in (curses.KEY_UP, ord("k"), ord("K")):
-            selected_idx = (selected_idx - 1) % len(ASCII_LOGO_STYLES)
+            selected_idx = (selected_idx - 1) % len(styles_list)
         elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
-            selected_idx = (selected_idx + 1) % len(ASCII_LOGO_STYLES)
+            selected_idx = (selected_idx + 1) % len(styles_list)
         elif key == curses.KEY_HOME:
             selected_idx = 0
         elif key == curses.KEY_END:
-            selected_idx = len(ASCII_LOGO_STYLES) - 1
+            selected_idx = len(styles_list) - 1
 
 
 def _custom_ascii_text_screen(
@@ -751,13 +1248,16 @@ def _custom_ascii_text_screen(
     current_text: str,
     show_borders: bool = True,
     show_hints: bool = True,
+    theme_resolver: Callable[[], str] | None = None,
 ) -> str | None:
     """
     Экран ввода пользовательского текста для генерации ASCII-арта
     с живым предпросмотром результата в реальном времени.
     """
-    text = (current_text or ASCII_CUSTOM_TEXT).strip()[:14]
-    stdscr.timeout(-1)
+    text = (current_text or ASCII_CUSTOM_TEXT).strip()[:ASCII_CUSTOM_MAX_LEN]
+    timeout_ms = 1000 if theme_resolver is not None else -1
+    applied_theme = theme_resolver() if theme_resolver is not None else None
+    stdscr.timeout(timeout_ms)
     try:
         curses.curs_set(1)
     except curses.error:
@@ -765,11 +1265,17 @@ def _custom_ascii_text_screen(
 
     try:
         while True:
+            if theme_resolver is not None:
+                desired_theme = theme_resolver()
+                if desired_theme != applied_theme:
+                    attrs = init_theme_colors(desired_theme, stdscr)
+                    applied_theme = desired_theme
+
             stdscr.erase()
             max_y, max_x = stdscr.getmaxyx()
 
             if max_y < 14 or max_x < 40:
-                safe_addstr(stdscr, 0, 0, "Текст ASCII: " + text, attrs["greeting"])
+                safe_addstr(stdscr, 0, 0, tr("ascii_custom_short") + text, attrs["greeting"])
                 stdscr.refresh()
             else:
                 box_w = min(76, max_x - 2)
@@ -780,7 +1286,7 @@ def _custom_ascii_text_screen(
                 total_h = 15
                 y = max(0, (max_y - total_h) // 2)
 
-                title_bar = "[ Генератор ASCII-арта из текста ]"
+                title_bar = tr("ascii_custom_title")
                 if show_borders:
                     side = max(1, (box_w - len(title_bar) - 2) // 2)
                     bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
@@ -789,18 +1295,19 @@ def _custom_ascii_text_screen(
                     safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
                 y += 2
 
-                # Предпросмотр
+                # Предпросмотр (центрируем весь блок целиком)
                 if show_borders:
-                    p_top = "+-[ Предпросмотр ]-" + ("-" * max(0, box_w - 20)) + "+"
+                    p_hdr = f"+-[ {tr('ascii_preview_hdr')} ]-"
+                    p_top = p_hdr + ("-" * max(0, box_w - len(p_hdr) - 1)) + "+"
                     safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
                     y += 1
+                max_logo_w = max((len(line) for line in preview_lines), default=0)
+                pad_left = max(0, inner_w - max_logo_w) // 2
                 for pline in preview_lines:
-                    pad_total = max(0, inner_w - len(pline))
-                    pad_left = pad_total // 2
-                    row_text = (" " * pad_left) + pline
+                    row_text = ((" " * pad_left) + pline)[:inner_w].ljust(inner_w)
                     if show_borders:
                         safe_addstr(stdscr, y, left, "|", attrs["border"])
-                    safe_addstr(stdscr, y, left + 1, row_text[:inner_w].ljust(inner_w), attrs["accent"])
+                    safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
                     if show_borders:
                         safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
                     y += 1
@@ -810,7 +1317,10 @@ def _custom_ascii_text_screen(
                 y += 1
 
                 # Поле ввода
-                prompt_lbl = f" Введи текст (до 14 символов, латиница/кириллица): [{len(text)}/14]"
+                prompt_lbl = (
+                    tr("ascii_custom_prompt", max_len=ASCII_CUSTOM_MAX_LEN)
+                    + f"[{len(text)}/{ASCII_CUSTOM_MAX_LEN}]"
+                )
                 safe_addstr(stdscr, y, left, truncate(prompt_lbl, box_w), attrs["greeting"])
                 y += 1
 
@@ -825,7 +1335,7 @@ def _custom_ascii_text_screen(
                 y += 2
 
                 if show_hints and y < max_y:
-                    hints = " [Enter] Сохранить и применить  [Backspace] Стереть  [Esc] Отмена"
+                    hints = tr("ascii_custom_hints")
                     safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
                 cursor_x = min(left + 1 + len(field_text), left + box_w - 2)
@@ -845,13 +1355,18 @@ def _custom_ascii_text_screen(
             if ch in ("\x03", 3):
                 raise KeyboardInterrupt
             if ch in ("\x1b", 27):
-                return None
+                decoded = decode_escape_sequence(stdscr, timeout_ms)
+                if decoded == 27:
+                    return None
+                continue
             if ch in ("\n", "\r", 10, 13, curses.KEY_ENTER):
                 cleaned = text.strip()
                 return cleaned if cleaned else ASCII_CUSTOM_TEXT
             if ch in (curses.KEY_BACKSPACE, "\b", "\x7f", 127, 8):
                 text = text[:-1]
-            elif isinstance(ch, str) and ch.isprintable() and len(text) < 14:
+            elif ch in ("\x15", 21):  # Ctrl+U — очистить
+                text = ""
+            elif isinstance(ch, str) and ch.isprintable() and len(text) < ASCII_CUSTOM_MAX_LEN:
                 text += ch
     finally:
         try:
@@ -872,34 +1387,51 @@ def _theme_schedule_screen(
     """
     Экран расписания тем по времени.
 
-    Список: переключатель «Вкл/Выкл», 24 часа (00:00…23:00 или 12ч с AM/PM)
-    и строка сброса. На каждом часе [Enter] открывает выбор темы с живым
-    предпросмотром (конкретная тема или «случайная», в т.ч. по семейству).
-    Изменения сохраняются сразу. [Esc/q] — назад в настройки.
+    Список: переключатель «Вкл/Выкл», 24 часа (00:00…23:00 или 12ч с AM/PM),
+    готовые пресеты и строка сброса. На каждом часе [Enter] открывает выбор
+    темы с живым предпросмотром («Без изменений», «Установленная тема в
+    приложении», случайные режимы и конкретные темы).
+    Изменения сохраняются сразу, а тема экрана обновляется в реальном времени.
+    [Esc/q] — назад в настройки.
     """
-    base_theme = str(result.get("theme", DEFAULT_THEME))
     selected_idx = 0
     scroll_offset = 0
-    stdscr.timeout(-1)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(result)
+
+    def _refresh_live_theme() -> None:
+        nonlocal attrs, applied_theme
+        desired = effective_theme_id(result)
+        if desired != applied_theme:
+            attrs = init_theme_colors(desired, stdscr)
+            applied_theme = desired
 
     def build_schedule_rows() -> list[dict[str, Any]]:
         enabled = bool(result.get("theme_schedule_enabled", False))
         schedule = result.get("theme_schedule", {})
         time_fmt = str(result.get("time_format", TIME_FORMAT))
         now_hour = datetime.now().hour
+        presets = get_theme_schedule_presets()
         rows: list[dict[str, Any]] = [
             {
                 "kind": "toggle",
-                "label": "Использовать расписание тем",
-                "value": "Да" if enabled else "Нет",
+                "label": tr("sched_toggle_label"),
+                "value": tr("yes") if enabled else tr("no"),
                 "enabled": True,
-            }
+            },
+            {
+                "kind": "presets",
+                "label": tr("sched_presets_label"),
+                "value": tr("sched_presets_value", count=len(presets)),
+                "enabled": True,
+            },
         ]
         for hour in range(24):
             spec = schedule.get(str(hour), "")
             label = format_hour_label(hour, time_fmt)
             if hour == now_hour:
-                label += " · сейчас"
+                label += tr("sched_now_suffix")
             rows.append(
                 {
                     "kind": "hour",
@@ -912,7 +1444,7 @@ def _theme_schedule_screen(
         rows.append(
             {
                 "kind": "clear",
-                "label": "Сбросить все часы",
+                "label": tr("sched_clear_label"),
                 "value": "Enter",
                 "enabled": True,
             }
@@ -920,39 +1452,59 @@ def _theme_schedule_screen(
         return rows
 
     def pick_theme_for_hour(hour: int) -> None:
-        nonlocal attrs
+        nonlocal attrs, applied_theme
         schedule = result.setdefault("theme_schedule", {})
         cur_spec = schedule.get(str(hour), "")
+        base_theme = str(result.get("theme", DEFAULT_THEME))
+        hidden_themes = result.get("hidden_themes", [])
         time_fmt = str(result.get("time_format", TIME_FORMAT))
         hour_label = format_hour_label(hour, time_fmt)
 
-        # Пункты: «Без изменений» + случайные режимы + все конкретные темы.
-        options = build_theme_picker_options(include_unset=True)
+        # Пункты: «Без изменений» → «Установленная тема в приложении» →
+        # случайные режимы (если не скрыты) → видимые конкретные темы.
+        options = build_theme_picker_options(
+            include_unset=True,
+            include_app_theme=True,
+            hidden_themes=hidden_themes,
+            app_theme_spec=base_theme,
+        )
         specs = [opt[0] for opt in options]
         items = [(opt[1], opt[2]) for opt in options]
 
         # Живой предпросмотр: случайные темы разрешаем с привязкой к редактиру-
-        # емому часу, а «Без изменений» показываем как тему, унаследованную от
-        # предыдущего назначенного часа (без учёта назначения этого часа).
+        # емому часу; «Установленная тема в приложении» показывает основную тему;
+        # «Без изменений» — тему, унаследованную от предыдущего назначенного часа.
         now = datetime.now()
         anchor = now.replace(hour=hour, minute=0, second=0, microsecond=0)
-        base_resolved = resolve_theme_spec(base_theme, now)
+        base_resolved = resolve_theme_spec(base_theme, anchor, hidden_themes=hidden_themes)
         inherit_schedule = {k: v for k, v in schedule.items() if k != str(hour)}
         inherit_preview = resolve_schedule_for_hour(
-            inherit_schedule, hour, now, fallback=base_resolved
+            inherit_schedule,
+            hour,
+            now,
+            fallback=base_resolved,
+            hidden_themes=hidden_themes,
         )
         preview_ids = [
-            (inherit_preview if spec == "" else resolve_theme_spec(spec, anchor))
+            (
+                inherit_preview
+                if spec == ""
+                else (
+                    base_resolved
+                    if spec == APP_THEME_SPEC
+                    else resolve_theme_spec(spec, anchor, hidden_themes=hidden_themes)
+                )
+            )
             for spec in specs
         ]
         init_idx = specs.index(cur_spec) if cur_spec in specs else 0
 
         action, idx = _prompt_step(
             stdscr=stdscr,
-            theme_id=base_theme,
-            step_label=f"Час {hour_label}",
-            title=f"Тема для {hour_label}:",
-            subtitle="Случайные темы меняются каждый час · стрелки — живой предпросмотр",
+            theme_id=effective_theme_id(result),
+            step_label=tr("sched_hour_step", hour=hour_label),
+            title=tr("sched_hour_title", hour=hour_label),
+            subtitle=tr("sched_hour_subtitle"),
             items=items,
             initial_idx=init_idx,
             is_theme_step=True,
@@ -970,10 +1522,40 @@ def _theme_schedule_screen(
             else:
                 schedule.pop(str(hour), None)
             apply_and_save()
-        # Возвращаем палитру основной темы для списка часов.
-        attrs = init_theme_colors(base_theme, stdscr)
+        # Возвращаем актуальную палитру (с учётом расписания по времени!).
+        applied_theme = effective_theme_id(result)
+        attrs = init_theme_colors(applied_theme, stdscr)
+        stdscr.timeout(timeout_ms)
+
+    def pick_preset() -> None:
+        nonlocal attrs, applied_theme
+        presets = get_theme_schedule_presets()
+        preset_items = [(name, desc) for name, desc, _sched in presets]
+        action, idx = _prompt_step(
+            stdscr=stdscr,
+            theme_id=effective_theme_id(result),
+            step_label=tr("sched_presets_step"),
+            title=tr("sched_presets_title"),
+            subtitle=tr("sched_presets_subtitle"),
+            items=preset_items,
+            initial_idx=0,
+            can_go_back=True,
+            show_borders=show_borders,
+            pointer_style=pointer_style,
+            show_hints=show_hints,
+            theme_resolver=lambda: effective_theme_id(result),
+        )
+        if action == "ok":
+            _name, _desc, preset_sched = presets[idx]
+            result["theme_schedule"] = dict(preset_sched)
+            result["theme_schedule_enabled"] = True
+            apply_and_save()
+        applied_theme = effective_theme_id(result)
+        attrs = init_theme_colors(applied_theme, stdscr)
+        stdscr.timeout(timeout_ms)
 
     while True:
+        _refresh_live_theme()
         rows = build_schedule_rows()
         selected_idx = max(0, min(selected_idx, len(rows) - 1))
         enabled = bool(result.get("theme_schedule_enabled", False))
@@ -989,12 +1571,12 @@ def _theme_schedule_screen(
             show_borders=show_borders,
             pointer_style=pointer_style,
             show_hints=show_hints,
-            banner_left=" [ botyaradm // Темы по времени ]",
-            banner_right="[Вкл] " if enabled else "[Выкл] ",
-            heading="Переключение тем по времени",
-            subtitle=f"   Enter на часе — выбрать тему · назначено часов: {assigned}/24",
-            list_title_base="Часы",
-            hints=" [Up/Down] Выбор  [Enter] Тема/Вкл  [Space] Вкл/Выкл  [Esc] Назад",
+            banner_left=tr("sched_banner"),
+            banner_right=f"[{tr('on')}] " if enabled else f"[{tr('off')}] ",
+            heading=tr("sched_heading"),
+            subtitle=tr("sched_subtitle", assigned=assigned),
+            list_title_base=tr("sched_list_title"),
+            hints=tr("sched_hints"),
         )
 
         if selected_idx < scroll_offset:
@@ -1003,10 +1585,12 @@ def _theme_schedule_screen(
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
         key = stdscr.getch()
+        if key == curses.ERR:
+            continue
         if key == curses.KEY_RESIZE:
             continue
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
         if key == 3:
@@ -1021,9 +1605,13 @@ def _theme_schedule_screen(
             if kind == "toggle":
                 result["theme_schedule_enabled"] = not enabled
                 apply_and_save()
+                _refresh_live_theme()
+            elif kind == "presets":
+                pick_preset()
             elif kind == "clear":
                 result["theme_schedule"] = {}
                 apply_and_save()
+                _refresh_live_theme()
             elif kind == "hour":
                 pick_theme_for_hour(current["hour"])
             continue
@@ -1032,6 +1620,7 @@ def _theme_schedule_screen(
             if kind == "toggle":
                 result["theme_schedule_enabled"] = not enabled
                 apply_and_save()
+                _refresh_live_theme()
             continue
 
         if key in (curses.KEY_UP, ord("k"), ord("K")):
@@ -1054,13 +1643,13 @@ def _theme_schedule_screen(
 
 
 def _bool_label(value: bool) -> str:
-    return "Да" if value else "Нет"
+    return tr("yes") if value else tr("no")
 
 
 def _timeout_label(seconds: int) -> str:
     if seconds <= 0:
-        return "Выкл"
-    return f"{seconds} сек"
+        return tr("off")
+    return tr("sec_short", n=seconds)
 
 
 def _settings_main(
@@ -1070,6 +1659,7 @@ def _settings_main(
     available_sessions: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Цикл интерактивного меню настроек. Возвращает (уже сохранённый) result."""
+    set_language(result.get("language"))
     try:
         curses.curs_set(0)
     except curses.error:
@@ -1082,12 +1672,14 @@ def _settings_main(
             pass
 
     stdscr.keypad(True)
-    stdscr.timeout(-1)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
 
     multi_user = len(users) > 1
     sessions_list = available_sessions or []
     has_git = is_git_repo()
     pointer_symbols = [sym for sym, _desc in POINTER_STYLES]
+    lang_codes = list(SUPPORTED_LANGUAGES)
 
     bool_keys = {
         "show_seconds",
@@ -1098,7 +1690,6 @@ def _settings_main(
         "show_session_type",
         "show_last_marker",
         "show_hints",
-        "clear_terminal",
         "ask_user_always",
         "require_password",
     }
@@ -1106,8 +1697,10 @@ def _settings_main(
     def build_rows() -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         theme_id = str(result.get("theme", DEFAULT_THEME))
+        cur_lang = str(result.get("language", DEFAULT_LANGUAGE))
         hidden_list = result.get("hidden_sessions", [])
         hidden_count = len(hidden_list) if isinstance(hidden_list, list) else 0
+        hidden_themes_rules = result.get("hidden_themes", [])
         time_fmt = str(result.get("time_format", TIME_FORMAT))
         pointer_sym = str(result.get("pointer_style", POINTER_STYLE))
         timeout_val = int(result.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
@@ -1115,7 +1708,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "theme",
-                "label": "Тема оформления",
+                "label": tr("opt_theme"),
                 "value": theme_spec_name(theme_id),
                 "enabled": True,
             }
@@ -1124,29 +1717,45 @@ def _settings_main(
         sched_map = result.get("theme_schedule", {})
         sched_count = len(sched_map) if isinstance(sched_map, dict) else 0
         if sched_enabled:
-            sched_value = f"Вкл · {sched_count} ч"
+            sched_value = tr("opt_theme_schedule_on", count=sched_count)
         else:
-            sched_value = "Выкл"
+            sched_value = tr("off")
         rows.append(
             {
                 "key": "theme_schedule",
-                "label": "Темы по времени (расписание)",
+                "label": tr("opt_theme_schedule"),
                 "value": sched_value,
                 "enabled": True,
             }
         )
         rows.append(
             {
+                "key": "hidden_themes",
+                "label": tr("opt_hidden_themes"),
+                "value": format_hidden_themes_summary(hidden_themes_rules),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
+                "key": "language",
+                "label": tr("opt_language"),
+                "value": LANGUAGE_NAMES.get(cur_lang, cur_lang),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
                 "key": "time_format",
-                "label": "Формат времени",
-                "value": "12ч (AM/PM)" if time_fmt == "12h" else "24ч",
+                "label": tr("opt_time_format"),
+                "value": tr("opt_time_12h") if time_fmt == "12h" else tr("opt_time_24h"),
                 "enabled": True,
             }
         )
         rows.append(
             {
                 "key": "show_seconds",
-                "label": "Показывать секунды в часах",
+                "label": tr("opt_show_seconds"),
                 "value": _bool_label(bool(result.get("show_seconds", True))),
                 "enabled": True,
             }
@@ -1154,7 +1763,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_borders",
-                "label": "Обводка (рамки) у всех меню",
+                "label": tr("opt_show_borders"),
                 "value": _bool_label(bool(result.get("show_borders", SHOW_BORDERS))),
                 "enabled": True,
             }
@@ -1162,7 +1771,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "pointer_style",
-                "label": "Указатель выбранного пункта",
+                "label": tr("opt_pointer_style"),
                 "value": pointer_sym,
                 "enabled": True,
             }
@@ -1170,15 +1779,15 @@ def _settings_main(
         rows.append(
             {
                 "key": "hidden_sessions",
-                "label": "Скрыть DE/WM",
-                "value": f"Скрыто: {hidden_count}" if hidden_count > 0 else "Все показаны",
+                "label": tr("opt_hidden_sessions"),
+                "value": tr("hidden_n", n=hidden_count) if hidden_count > 0 else tr("all_shown"),
                 "enabled": True,
             }
         )
         rows.append(
             {
                 "key": "show_ascii_logo",
-                "label": "ASCII-логотип в шапке",
+                "label": tr("opt_show_ascii_logo"),
                 "value": _bool_label(bool(result.get("show_ascii_logo", True))),
                 "enabled": True,
             }
@@ -1187,8 +1796,8 @@ def _settings_main(
         rows.append(
             {
                 "key": "ascii_logo_style",
-                "label": "Стиль ASCII-логотипа",
-                "value": ASCII_LOGO_STYLE_NAMES.get(cur_logo_style, cur_logo_style),
+                "label": tr("opt_ascii_logo_style"),
+                "value": get_ascii_style_name(cur_logo_style),
                 "enabled": bool(result.get("show_ascii_logo", True)),
             }
         )
@@ -1196,7 +1805,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "ascii_custom_text",
-                "label": "Текст своего ASCII-арта",
+                "label": tr("opt_ascii_custom_text"),
                 "value": f"«{cur_custom_text}»",
                 "enabled": bool(result.get("show_ascii_logo", True)),
             }
@@ -1204,7 +1813,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_status_bar",
-                "label": "Строка статуса (часы, юзер)",
+                "label": tr("opt_show_status_bar"),
                 "value": _bool_label(bool(result.get("show_status_bar", True))),
                 "enabled": True,
             }
@@ -1212,7 +1821,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_greeting",
-                "label": "Приветствие в главном меню",
+                "label": tr("opt_show_greeting"),
                 "value": _bool_label(bool(result.get("show_greeting", True))),
                 "enabled": True,
             }
@@ -1220,7 +1829,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_session_type",
-                "label": "Теги [X11] / [Wayland] / [TTY]",
+                "label": tr("opt_show_session_type"),
                 "value": _bool_label(bool(result.get("show_session_type", True))),
                 "enabled": True,
             }
@@ -1228,7 +1837,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_last_marker",
-                "label": f"Маркер {LAST_MARKER} у последней сессии",
+                "label": tr("opt_show_last_marker", marker=get_last_marker()),
                 "value": _bool_label(bool(result.get("show_last_marker", True))),
                 "enabled": True,
             }
@@ -1236,7 +1845,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_hints",
-                "label": "Подсказки клавиш внизу",
+                "label": tr("opt_show_hints"),
                 "value": _bool_label(bool(result.get("show_hints", SHOW_HINTS))),
                 "enabled": True,
             }
@@ -1244,16 +1853,8 @@ def _settings_main(
         rows.append(
             {
                 "key": "auto_select_timeout",
-                "label": "Таймаут автозапуска",
+                "label": tr("opt_auto_select_timeout"),
                 "value": _timeout_label(timeout_val),
-                "enabled": True,
-            }
-        )
-        rows.append(
-            {
-                "key": "clear_terminal",
-                "label": "Очищать терминал до и после",
-                "value": _bool_label(bool(result.get("clear_terminal", True))),
                 "enabled": True,
             }
         )
@@ -1261,7 +1862,7 @@ def _settings_main(
             rows.append(
                 {
                     "key": "ask_user_always",
-                    "label": "Всегда спрашивать пользователя",
+                    "label": tr("opt_ask_user_always"),
                     "value": _bool_label(bool(result.get("ask_user_always", False))),
                     "enabled": True,
                 }
@@ -1270,7 +1871,7 @@ def _settings_main(
             rows.append(
                 {
                     "key": "default_user",
-                    "label": "Пользователь по умолчанию",
+                    "label": tr("opt_default_user"),
                     "value": "—" if ask_always else str(result.get("default_user", users[0])),
                     "enabled": not ask_always,
                 }
@@ -1278,7 +1879,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "require_password",
-                "label": "Запрашивать пароль при входе",
+                "label": tr("opt_require_password"),
                 "value": _bool_label(bool(result.get("require_password", False))),
                 "enabled": True,
             }
@@ -1286,25 +1887,36 @@ def _settings_main(
         rows.append(
             {
                 "key": "git_update",
-                "label": "Проверить обновления (git pull)",
-                "value": "Нажми Enter" if has_git else "Нет .git",
+                "label": tr("opt_git_update"),
+                "value": tr("opt_git_press_enter") if has_git else tr("opt_git_no_repo"),
                 "enabled": has_git,
             }
         )
         rows.append(
             {
                 "key": "reset_defaults",
-                "label": "Сбросить настройки по умолчанию",
+                "label": tr("opt_reset_defaults"),
                 "value": "Enter",
                 "enabled": True,
             }
         )
         return rows
 
-    rows = build_rows()
     selected_idx = 0
     scroll_offset = 0
-    attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
+    query = ""
+    search_mode = False
+
+    resolve_live_theme = lambda: effective_theme_id(result)
+    applied_theme = resolve_live_theme()
+    attrs = init_theme_colors(applied_theme, stdscr)
+
+    def sync_live_theme(force: bool = False) -> None:
+        nonlocal attrs, applied_theme
+        desired = resolve_live_theme()
+        if force or desired != applied_theme:
+            attrs = init_theme_colors(desired, stdscr)
+            applied_theme = desired
 
     def apply_and_save() -> None:
         save_settings(result)
@@ -1312,8 +1924,16 @@ def _settings_main(
     while True:
         if result.get("__restart__"):
             return result
-        rows = build_rows()
-        selected_idx = max(0, min(selected_idx, len(rows) - 1))
+        sync_live_theme()
+        all_rows = build_rows()
+        if query:
+            corpus = [(r["label"], r["value"]) for r in all_rows]
+            view_indices = filter_indices(query, corpus)
+            rows = [all_rows[i] for i in view_indices]
+        else:
+            rows = all_rows
+        row_count = len(rows)
+        selected_idx = max(0, min(selected_idx, row_count - 1)) if row_count else 0
         cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
         cur_pointer = str(result.get("pointer_style", POINTER_STYLE))
         cur_hints = bool(result.get("show_hints", SHOW_HINTS))
@@ -1327,6 +1947,9 @@ def _settings_main(
             show_borders=cur_borders,
             pointer_style=cur_pointer,
             show_hints=cur_hints,
+            searchable=True,
+            search_mode=search_mode,
+            search_query=query,
         )
 
         if selected_idx < scroll_offset:
@@ -1334,25 +1957,28 @@ def _settings_main(
         elif selected_idx >= scroll_offset + visible_items:
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
-        key = stdscr.getch()
+        try:
+            raw_key = stdscr.get_wch()
+        except curses.error:
+            continue
+        key = ord(raw_key) if isinstance(raw_key, str) else raw_key
+
         if key == curses.KEY_RESIZE:
             continue
 
         if key == 27:
-            key = decode_escape_sequence(stdscr, -1)
+            key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
 
         if key == 3:
             raise KeyboardInterrupt
 
-        if key in (ord("q"), ord("Q"), 27):
-            return result
-
-        current = rows[selected_idx]
-        cur_key = current["key"]
-
         def cycle_value(direction: int = 1) -> None:
+            if not row_count:
+                return
+            current = rows[selected_idx]
+            cur_key = current["key"]
             if not current["enabled"]:
                 return
             if cur_key in bool_keys:
@@ -1364,6 +1990,14 @@ def _settings_main(
                 result["theme_schedule_enabled"] = not bool(
                     result.get("theme_schedule_enabled", False)
                 )
+                apply_and_save()
+                sync_live_theme()
+            elif cur_key == "language":
+                cur_l = str(result.get("language", DEFAULT_LANGUAGE))
+                idx = lang_codes.index(cur_l) if cur_l in lang_codes else 0
+                new_lang = lang_codes[(idx + direction) % len(lang_codes)]
+                result["language"] = new_lang
+                set_language(new_lang)
                 apply_and_save()
             elif cur_key == "time_format":
                 result["time_format"] = "12h" if result.get("time_format", TIME_FORMAT) == "24h" else "24h"
@@ -1393,31 +2027,62 @@ def _settings_main(
                 apply_and_save()
 
         def activate_current() -> None:
-            nonlocal attrs
+            if not row_count:
+                return
+            current = rows[selected_idx]
+            cur_key = current["key"]
             if not current["enabled"]:
                 return
             if cur_key in bool_keys or cur_key in ("time_format", "auto_select_timeout"):
                 cycle_value(1)
+                return
+            if cur_key == "language":
+                cur_l = str(result.get("language", DEFAULT_LANGUAGE))
+                init_idx = lang_codes.index(cur_l) if cur_l in lang_codes else 0
+                action, idx = _prompt_step(
+                    stdscr=stdscr,
+                    theme_id=resolve_live_theme(),
+                    step_label=tr("lang_step_label"),
+                    title=tr("lang_title"),
+                    subtitle=tr("lang_subtitle"),
+                    items=[(name, desc) for _code, name, desc in LANGUAGE_OPTIONS],
+                    initial_idx=init_idx,
+                    can_go_back=True,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
+                )
+                if action == "ok":
+                    new_lang = lang_codes[idx]
+                    result["language"] = new_lang
+                    set_language(new_lang)
+                    apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "pointer_style":
                 cur_sym = str(result.get("pointer_style", POINTER_STYLE))
                 init_idx = pointer_symbols.index(cur_sym) if cur_sym in pointer_symbols else 0
                 action, idx = _prompt_step(
                     stdscr=stdscr,
-                    theme_id=str(result.get("theme", DEFAULT_THEME)),
-                    step_label="Указатель",
-                    title="Выбери указатель выбранного пункта:",
-                    subtitle="Будет использоваться во всех меню botyaradm",
-                    items=POINTER_STYLES,
+                    theme_id=resolve_live_theme(),
+                    step_label=tr("pointer_step_label"),
+                    title=tr("pointer_title"),
+                    subtitle=tr("pointer_subtitle"),
+                    items=get_pointer_styles(),
                     initial_idx=init_idx,
                     can_go_back=True,
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
                 )
                 if action == "ok":
                     result["pointer_style"] = pointer_symbols[idx]
                     apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "ascii_logo_style":
                 chosen_style = _ascii_style_screen(
@@ -1428,10 +2093,13 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
                 )
                 if chosen_style is not None:
                     result["ascii_logo_style"] = chosen_style
                     apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "ascii_custom_text":
                 new_text = _custom_ascii_text_screen(
@@ -1440,11 +2108,14 @@ def _settings_main(
                     current_text=str(result.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
                     show_borders=cur_borders,
                     show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
                 )
                 if new_text is not None:
                     result["ascii_custom_text"] = new_text
                     result["ascii_logo_style"] = "custom"
                     apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "hidden_sessions":
                 cur_hidden = set(result.get("hidden_sessions", []))
@@ -1456,24 +2127,54 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
                 )
                 result["hidden_sessions"] = updated
                 apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
+                return
+            if cur_key == "hidden_themes":
+                _hidden_themes_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    result=result,
+                    apply_and_save=apply_and_save,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                )
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "theme":
                 prev_theme = str(result.get("theme", DEFAULT_THEME))
-                # Случайные режимы + все конкретные темы (как и в расписании).
-                options = build_theme_picker_options(include_unset=False)
+                hidden_themes = result.get("hidden_themes", [])
+                # Случайные режимы (если не скрыты) + видимые конкретные темы.
+                options = build_theme_picker_options(
+                    include_unset=False,
+                    hidden_themes=hidden_themes,
+                )
                 specs = [opt[0] for opt in options]
                 theme_items = [(opt[1], opt[2]) for opt in options]
-                preview_ids = [resolve_theme_spec(spec) for spec in specs]
+                preview_ids = [
+                    resolve_theme_spec(spec, hidden_themes=hidden_themes)
+                    for spec in specs
+                ]
                 init_idx = specs.index(prev_theme) if prev_theme in specs else 0
+                visible_count = len(get_visible_theme_ids(hidden_themes))
+                theme_word = plural(visible_count, "тема", "темы", "тем", "theme", "themes")
+                theme_sub = (
+                    tr("theme_sub_no_rand", count=visible_count, word=theme_word)
+                    if are_random_themes_hidden(hidden_themes)
+                    else tr("theme_sub_with_rand", count=visible_count, word=theme_word)
+                )
                 action, idx = _prompt_step(
                     stdscr=stdscr,
-                    theme_id=prev_theme,
-                    step_label="Тема",
-                    title="Выбери тему оформления:",
-                    subtitle="Случайные темы + 39 тем · стрелки — живой предпросмотр!",
+                    theme_id=resolve_live_theme(),
+                    step_label=tr("theme_step_label"),
+                    title=tr("theme_title"),
+                    subtitle=theme_sub,
                     items=theme_items,
                     initial_idx=init_idx,
                     is_theme_step=True,
@@ -1486,10 +2187,9 @@ def _settings_main(
                 )
                 if action == "ok":
                     result["theme"] = specs[idx]
-                    attrs = init_theme_colors(result["theme"], stdscr)
                     apply_and_save()
-                else:
-                    attrs = init_theme_colors(prev_theme, stdscr)
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "theme_schedule":
                 _theme_schedule_screen(
@@ -1501,29 +2201,31 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                 )
-                # Расписание могло оставить палитру предпросмотра — возвращаем
-                # палитру основной темы для списка настроек.
-                attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "default_user":
                 cur_def = str(result.get("default_user", users[0]))
                 init_idx = users.index(cur_def) if cur_def in users else 0
                 action, idx = _prompt_step(
                     stdscr=stdscr,
-                    theme_id=str(result.get("theme", DEFAULT_THEME)),
-                    step_label="Пользователь",
-                    title="Пользователь по умолчанию:",
-                    subtitle="Этот пользователь будет входить автоматически",
-                    items=[(u, "Системный пользователь") for u in users],
+                    theme_id=resolve_live_theme(),
+                    step_label=tr("default_user_step_label"),
+                    title=tr("default_user_title"),
+                    subtitle=tr("default_user_subtitle"),
+                    items=[(u, tr("system_user")) for u in users],
                     initial_idx=init_idx,
                     can_go_back=True,
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
                 )
                 if action == "ok":
                     result["default_user"] = users[idx]
                     apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "git_update":
                 restart_needed = _git_update_screen(
@@ -1531,12 +2233,15 @@ def _settings_main(
                     attrs=attrs,
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
+                    theme_resolver=resolve_live_theme,
                 )
                 if restart_needed:
                     # Служебный флаг: main.py перезапустит процесс после выхода
                     # из curses. В settings.json не сохраняется (нормализация
                     # оставляет только известные ключи).
                     result["__restart__"] = True
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
                 return
             if cur_key == "reset_defaults":
                 defaults = default_settings()
@@ -1545,9 +2250,69 @@ def _settings_main(
                     defaults["default_user"] = users[0]
                 result.clear()
                 result.update(defaults)
-                attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
+                set_language(result.get("language"))
                 apply_and_save()
+                sync_live_theme(force=True)
                 return
+
+        # ─── Режим поиска по настройкам (/) ────────────
+        if search_mode:
+            if key == 27:
+                search_mode = False
+                query = ""
+                selected_idx = 0
+                scroll_offset = 0
+                continue
+            if key in (curses.KEY_ENTER, 10, 13):
+                activate_current()
+                continue
+            if key in (curses.KEY_BACKSPACE, 127, 8):
+                query = query[:-1]
+                selected_idx = 0
+                scroll_offset = 0
+                if not query:
+                    search_mode = False
+                continue
+            if key == 21:  # Ctrl+U
+                query = ""
+                search_mode = False
+                selected_idx = 0
+                scroll_offset = 0
+                continue
+            if key in (curses.KEY_UP, curses.KEY_DOWN) and row_count:
+                if key == curses.KEY_UP:
+                    selected_idx = (selected_idx - 1) % row_count
+                else:
+                    selected_idx = (selected_idx + 1) % row_count
+                continue
+            if key == curses.KEY_LEFT:
+                cycle_value(-1)
+                continue
+            if key == curses.KEY_RIGHT:
+                cycle_value(1)
+                continue
+            if 32 <= key <= 126 or key >= 160:
+                try:
+                    ch = chr(key)
+                except ValueError:
+                    continue
+                if ch.isprintable():
+                    query += ch
+                    selected_idx = 0
+                    scroll_offset = 0
+                continue
+            continue
+
+        # ─── Обычный режим ─────────────────────────────
+        if key == ord("/"):
+            search_mode = True
+            query = ""
+            selected_idx = 0
+            scroll_offset = 0
+            continue
+
+        if key in (ord("q"), ord("Q"), 27):
+            return result
 
         if key in (curses.KEY_ENTER, 10, 13, ord(" ")):
             activate_current()
@@ -1562,27 +2327,28 @@ def _settings_main(
 
         if ord("1") <= key <= ord("9"):
             idx = key - ord("1")
-            if idx < len(rows):
+            if idx < row_count:
                 selected_idx = idx
                 activate_current()
             continue
-        if key == ord("0") and len(rows) >= 10:
+        if key == ord("0") and row_count >= 10:
             selected_idx = 9
             activate_current()
             continue
 
-        if key in (curses.KEY_UP, ord("k"), ord("K")):
-            selected_idx = (selected_idx - 1) % len(rows)
-        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
-            selected_idx = (selected_idx + 1) % len(rows)
-        elif key in (curses.KEY_HOME, ord("g")):
-            selected_idx = 0
-        elif key in (curses.KEY_END, ord("G")):
-            selected_idx = len(rows) - 1
-        elif key == curses.KEY_PPAGE:
-            selected_idx = max(0, selected_idx - visible_items)
-        elif key == curses.KEY_NPAGE:
-            selected_idx = min(len(rows) - 1, selected_idx + visible_items)
+        if row_count:
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected_idx = (selected_idx - 1) % row_count
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+                selected_idx = (selected_idx + 1) % row_count
+            elif key in (curses.KEY_HOME, ord("g")):
+                selected_idx = 0
+            elif key in (curses.KEY_END, ord("G")):
+                selected_idx = row_count - 1
+            elif key == curses.KEY_PPAGE:
+                selected_idx = max(0, selected_idx - visible_items)
+            elif key == curses.KEY_NPAGE:
+                selected_idx = min(row_count - 1, selected_idx + visible_items)
 
         if selected_idx < scroll_offset:
             scroll_offset = selected_idx
