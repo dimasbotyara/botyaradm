@@ -227,3 +227,63 @@ def get_session_type(exec_cmd: str) -> str:
             return "wayland"
 
     return "x11"
+
+
+def get_session_desktop_env(
+    exec_cmd: str,
+    session_type: str | None = None,
+) -> list[str]:
+    """
+    Формирует список переменных окружения XDG для выбранной сессии
+    (XDG_SESSION_TYPE, XDG_SESSION_DESKTOP, DESKTOP_SESSION, XDG_CURRENT_DESKTOP).
+    """
+    resolved_type = session_type or get_session_type(exec_cmd)
+    env: list[str] = [f"XDG_SESSION_TYPE={resolved_type}"]
+
+    if resolved_type == "tty" or exec_cmd == TTY_OPTION_EXEC:
+        return env
+
+    search_dirs = (
+        WAYLAND_SESSION_DIRS + XSESSION_DIRS
+        if resolved_type == "wayland"
+        else XSESSION_DIRS + WAYLAND_SESSION_DIRS
+    )
+
+    for directory in search_dirs:
+        if not directory.is_dir():
+            continue
+        try:
+            for desktop_file in sorted(directory.glob("*.desktop")):
+                parsed = _parse_desktop_file(desktop_file)
+                if not parsed or parsed[1] != exec_cmd:
+                    continue
+
+                slug = desktop_file.stem.strip()
+                if slug:
+                    env.append(f"XDG_SESSION_DESKTOP={slug}")
+                    env.append(f"DESKTOP_SESSION={slug}")
+
+                parser = ConfigParser(interpolation=None, strict=False)
+                try:
+                    parser.read(str(desktop_file), encoding="utf-8")
+                    raw_names = parser.get(
+                        "Desktop Entry", "DesktopNames", fallback=""
+                    ).strip()
+                except Exception:
+                    raw_names = ""
+
+                if raw_names:
+                    xdg_names = ":".join(
+                        part.strip()
+                        for part in raw_names.replace(":", ";").split(";")
+                        if part.strip()
+                    )
+                    if xdg_names:
+                        env.append(f"XDG_CURRENT_DESKTOP={xdg_names}")
+
+                return env
+        except OSError:
+            continue
+
+    return env
+

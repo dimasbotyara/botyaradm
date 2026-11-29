@@ -1048,7 +1048,10 @@ def _curses_main(
         if key == 3:
             raise KeyboardInterrupt
 
-        if key in (ord("q"), ord("Q"), 27):
+        if key in (ord("q"), ord("Q")):
+            return (get_tty_option_name(), TTY_OPTION_EXEC)
+
+        if key == 27:
             return None
 
         if key in (ord("w"), ord("W")):
