@@ -150,9 +150,23 @@ def main(argv: list[str] | None = None) -> None:
     """Главная функция botyaradm."""
     raw_args = argv if argv is not None else sys.argv[1:]
     # Options are case-insensitive, while values (notably usernames) retain case.
-    args = [((token.split("=", 1)[0].lower() + "=" + token.split("=", 1)[1])
-             if token.startswith("--") and "=" in token else
-             token.lower() if token.startswith("-") else token) for token in raw_args]
+    args: list[str] = []
+    i = 0
+    while i < len(raw_args):
+        token = raw_args[i]
+        if token.lower() == "--pointer" and i + 1 < len(raw_args):
+            args.append(f"--pointer={raw_args[i + 1]}")
+            i += 2
+            continue
+        if token.startswith("--") and "=" in token:
+            opt, val = token.split("=", 1)
+            args.append(opt.lower() + "=" + val)
+        elif token.startswith("-"):
+            args.append(token.lower())
+        else:
+            args.append(token)
+        i += 1
+
     import argparse
     cli = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     cli.add_argument("-h", "--help", action="store_true")
@@ -160,20 +174,72 @@ def main(argv: list[str] | None = None) -> None:
     cli.add_argument("-g", "--greetd", action="store_true")
     cli.add_argument("-n", "--no-autostart", action="store_true")
     cli.add_argument("-s", "--settings", action="store_true")
-    cli.add_argument("--setup", "--wizard", action="store_true")
+    cli.add_argument("-w", "--setup", "--wizard", action="store_true")
     cli.add_argument("-m", "--minimal", action="store_true")
     cli.add_argument("-c", "--config", action="store_true")
-    cli.add_argument("--user")
+    cli.add_argument("-u", "--user")
     cli.add_argument("--password", action="store_true")
     cli.add_argument("--no-password", action="store_true")
     cli.add_argument("--check", action="store_true")
     cli.add_argument("--uninstall", action="store_true")
-    options, unknown_args = cli.parse_known_args(args)
+
+    # Overrides
+    cli.add_argument("-t", "--theme")
+    cli.add_argument("-l", "--lang", "--language", dest="lang")
+    cli.add_argument("--timeout", type=int)
+    cli.add_argument("-e", "--launch", "--session", dest="launch")
+    cli.add_argument("--power")
+    cli.add_argument("-d", "--dry-run", action="store_true")
+    cli.add_argument("--logo")
+    cli.add_argument("--no-logo", action="store_true")
+    cli.add_argument("--pointer")
+    cli.add_argument("--no-borders", action="store_true")
+    cli.add_argument("--no-hints", action="store_true")
+    cli.add_argument("--no-status-bar", action="store_true")
+    cli.add_argument("--no-greeting", action="store_true")
+    cli.add_argument("--no-clear", action="store_true")
+    cli.add_argument("--12h", dest="fmt_12h", action="store_true")
+    cli.add_argument("--24h", dest="fmt_24h", action="store_true")
+    cli.add_argument("--color", action="store_true")
+    cli.add_argument("--no-color", "--monochrome", dest="no_color", action="store_true")
+
+    # Info, lists & diagnostics
+    cli.add_argument("--status", action="store_true")
+    cli.add_argument("--doctor", action="store_true")
+    cli.add_argument("--list-sessions", action="store_true")
+    cli.add_argument("--list-themes", action="store_true")
+    cli.add_argument("--list-users", action="store_true")
+    cli.add_argument("--list-ascii", action="store_true")
+    cli.add_argument("--preview-logo", nargs="?", const="__current__")
+    cli.add_argument("--history", action="store_true")
+    cli.add_argument("--config-path", action="store_true")
+    cli.add_argument("--show-config", action="store_true")
+    cli.add_argument("-j", "--json", action="store_true")
+
+    # Configuration & maintenance
+    cli.add_argument("--get")
+    cli.add_argument("--set", action="append", default=[])
+    cli.add_argument("--reset", action="store_true")
+    cli.add_argument("--clear-history", action="store_true")
+    cli.add_argument("--export-config")
+    cli.add_argument("--import-config")
+    cli.add_argument("--update", action="store_true")
+    cli.add_argument("-y", "--yes", action="store_true")
+
+    try:
+        options, unknown_args = cli.parse_known_args(args)
+    except SystemExit:
+        raise SystemExit(2)
+
     if unknown_args:
         try:
             from settings import load_settings, settings_exists
-            from i18n import set_language, tr
-            set_language(load_settings().get("language") if settings_exists() else "en")
+            from i18n import SUPPORTED_LANGUAGES, set_language, tr
+            lang_arg = options.lang.lower() if isinstance(options.lang, str) else None
+            if lang_arg in SUPPORTED_LANGUAGES:
+                set_language(lang_arg)
+            else:
+                set_language(load_settings().get("language") if settings_exists() else "en")
             print(tr("cli_unknown_options", options=" ".join(unknown_args)), file=sys.stderr)
             print(tr("cli_help"), file=sys.stderr)
         except Exception:
@@ -183,9 +249,13 @@ def main(argv: list[str] | None = None) -> None:
 
     if options.help:
         try:
-            from i18n import set_language, tr
+            from i18n import SUPPORTED_LANGUAGES, set_language, tr
             from settings import load_settings, settings_exists
-            set_language(load_settings().get("language") if settings_exists() else "en")
+            lang_arg = options.lang.lower() if isinstance(options.lang, str) else None
+            if lang_arg in SUPPORTED_LANGUAGES:
+                set_language(lang_arg)
+            else:
+                set_language(load_settings().get("language") if settings_exists() else "en")
             print(tr("cli_help"))
         except Exception:
             print("botyaradm: use --help to list available options")
@@ -211,38 +281,53 @@ def main(argv: list[str] | None = None) -> None:
         print(f"botyaradm {version or 'development'}")
         return
     if options.check:
+        import json as _json
         try:
             import curses  # noqa: F401
             curses_available = True
         except ImportError:
             curses_available = False
         tty_available = sys.stdin.isatty() and sys.stdout.isatty()
-        print(f"botyaradm: curses={'available' if curses_available else 'unavailable'}; terminal={'TTY' if tty_available else 'not a TTY'}")
+        if options.json:
+            print(_json.dumps({"curses": curses_available, "tty": tty_available}, indent=2))
+        else:
+            print(f"botyaradm: curses={'available' if curses_available else 'unavailable'}; terminal={'TTY' if tty_available else 'not a TTY'}")
         return
 
-    # ─── Защита: не запускаемся внутри графической сессии ───
-    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-        try:
-            from i18n import set_language, tr
-            from settings import load_settings
-            set_language(load_settings().get("language"))
-            print(tr("cli_gui_running"))
-            print(tr("cli_tty_only"))
-        except Exception:
-            print("[botyaradm] Графическая сессия уже запущена!")
-            print("[botyaradm] botyaradm предназначен для запуска из TTY.")
-        sys.exit(0)
-
-    # ─── Импорты внутри main() ───
+    # ─── Импорты основных модулей ───
     try:
+        from ascii_art import ASCII_LOGO_STYLE_IDS
         from auth import get_system_users, verify_password
+        from cli_tools import (
+            cmd_clear_history,
+            cmd_config_path,
+            cmd_doctor,
+            cmd_export_config,
+            cmd_get_setting,
+            cmd_history,
+            cmd_import_config,
+            cmd_list_ascii,
+            cmd_list_sessions,
+            cmd_list_themes,
+            cmd_list_users,
+            cmd_power,
+            cmd_preview_logo,
+            cmd_reset_settings,
+            cmd_set_settings,
+            cmd_show_config,
+            cmd_status,
+            cmd_update,
+            edit_settings_file,
+            resolve_session_cli_arg,
+            resolve_theme_cli_arg,
+        )
         from config import (
             SETTINGS_FILE,
             POWER_OPTION_EXEC,
             SETTINGS_OPTION_EXEC,
             TTY_OPTION_EXEC,
         )
-        from detector import detect_sessions
+        from detector import detect_sessions, get_session_desktop_env, get_session_type
         from greetd_ipc import (
             GreetdAuthSession,
             GreetdError,
@@ -251,13 +336,21 @@ def main(argv: list[str] | None = None) -> None:
             was_session_launched_this_boot,
         )
         from history import get_last_used, sort_sessions
-        from i18n import set_language, tr
+        from i18n import SUPPORTED_LANGUAGES, set_language, tr
         from launcher import execute_power_action, launch, launch_greetd
         from menu import (
             show_menu,
             show_password_prompt,
             show_power_menu,
             show_user_menu,
+        )
+        from minimal_ui import (
+            AnsiPalette,
+            run_minimal_session_loop,
+            run_minimal_settings_menu,
+            select_minimal_user,
+            should_use_color,
+            verify_minimal_password,
         )
         from settings import is_setup_completed, load_settings
         from settings_menu import run_settings_menu
@@ -272,8 +365,7 @@ def main(argv: list[str] | None = None) -> None:
             "[botyaradm] Проверь целостность файлов botyaradm и поддержку curses в Python.",
             file=sys.stderr,
         )
-        # is_greetd_mode() мог не импортироваться — проверяем флаг напрямую.
-        if "--greetd" in args or os.environ.get("GREETD_SOCK", "").strip():
+        if options.greetd or "--greetd" in args or os.environ.get("GREETD_SOCK", "").strip():
             _explain_greetd_restart_failure()
             _hold_greeter(import_error_text)
         else:
@@ -283,65 +375,351 @@ def main(argv: list[str] | None = None) -> None:
             )
         return
 
-    user_settings = load_settings()
+    persisted_settings = load_settings()
+    runtime_overrides: dict = {}
+
+    if options.lang is not None:
+        lang_low = options.lang.strip().lower()
+        if lang_low not in SUPPORTED_LANGUAGES:
+            print(
+                f"botyaradm: unsupported language '{options.lang}' (available: {', '.join(SUPPORTED_LANGUAGES)})",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        runtime_overrides["language"] = lang_low
+
+    if options.theme is not None:
+        resolved_theme = resolve_theme_cli_arg(options.theme)
+        if resolved_theme is None:
+            print(
+                f"botyaradm: unknown theme '{options.theme}' (try --list-themes)",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        runtime_overrides["theme"] = resolved_theme
+        runtime_overrides["theme_schedule_enabled"] = False
+
+    if options.timeout is not None:
+        if not (0 <= options.timeout <= 300):
+            print("botyaradm: --timeout must be between 0 and 300 seconds.", file=sys.stderr)
+            raise SystemExit(2)
+        runtime_overrides["auto_select_timeout"] = options.timeout
+        if options.timeout == 0:
+            no_autostart_flag = True
+
+    if options.logo is not None:
+        logo_low = options.logo.strip().lower()
+        if logo_low not in ASCII_LOGO_STYLE_IDS:
+            print(
+                f"botyaradm: unknown logo style '{options.logo}' (available: {', '.join(ASCII_LOGO_STYLE_IDS)})",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        runtime_overrides["ascii_logo_style"] = logo_low
+        runtime_overrides["show_ascii_logo"] = True
+
+    if options.no_logo:
+        runtime_overrides["show_ascii_logo"] = False
+
+    if options.pointer is not None:
+        ptr = options.pointer.strip()
+        if not ptr or len(ptr) > 4:
+            print("botyaradm: --pointer must be 1..4 characters.", file=sys.stderr)
+            raise SystemExit(2)
+        runtime_overrides["pointer_style"] = ptr
+
+    if options.no_borders:
+        runtime_overrides["show_borders"] = False
+    if options.no_hints:
+        runtime_overrides["show_hints"] = False
+    if options.no_status_bar:
+        runtime_overrides["show_status_bar"] = False
+    if options.no_greeting:
+        runtime_overrides["show_greeting"] = False
+    if options.fmt_12h and options.fmt_24h:
+        print("botyaradm: --12h and --24h cannot be used together.", file=sys.stderr)
+        raise SystemExit(2)
+    if options.fmt_12h:
+        runtime_overrides["time_format"] = "12h"
+    elif options.fmt_24h:
+        runtime_overrides["time_format"] = "24h"
+    if options.color and options.no_color:
+        print("botyaradm: --color and --no-color cannot be used together.", file=sys.stderr)
+        raise SystemExit(2)
+
+    color_mode = "always" if options.color else ("never" if options.no_color else "auto")
+    user_settings = {**persisted_settings, **runtime_overrides}
     set_language(user_settings.get("language") or "en")
+    pal = AnsiPalette(effective_theme_id(user_settings), enabled=should_use_color(color_mode))
 
-    # Standalone CLI modes intentionally bypass normal menu startup/clearing.
+    # ─── Команды управления, списков и настроек (работают в TTY и GUI) ───
+    if options.config_path:
+        raise SystemExit(cmd_config_path(options.json, pal))
     if options.config:
-        from cli_tools import edit_settings_file
         raise SystemExit(edit_settings_file(SETTINGS_FILE))
+    if options.show_config:
+        raise SystemExit(cmd_show_config(persisted_settings, options.json, pal))
+    if options.get is not None:
+        raise SystemExit(cmd_get_setting(user_settings, options.get, options.json, pal))
+    if options.set:
+        users = get_system_users()
+        raise SystemExit(cmd_set_settings(persisted_settings, options.set, users, options.json, options.dry_run, pal))
+    if options.reset:
+        users = get_system_users()
+        raise SystemExit(cmd_reset_settings(users, options.yes, options.dry_run, pal))
+    if options.export_config is not None:
+        raise SystemExit(cmd_export_config(persisted_settings, options.export_config, pal))
+    if options.import_config is not None:
+        raise SystemExit(cmd_import_config(options.import_config, options.yes, options.dry_run, pal))
+    if options.clear_history:
+        raise SystemExit(cmd_clear_history(options.yes, options.dry_run, pal))
+    if options.history:
+        raise SystemExit(cmd_history(options.json, pal))
+    if options.list_themes:
+        raise SystemExit(cmd_list_themes(user_settings, options.json, pal))
+    if options.list_ascii:
+        raise SystemExit(cmd_list_ascii(user_settings, pal))
+    if options.preview_logo is not None:
+        raise SystemExit(cmd_preview_logo(options.preview_logo, user_settings, pal))
+    if options.update:
+        raise SystemExit(cmd_update(pal))
+    if options.power is not None:
+        raise SystemExit(cmd_power(options.power, options.yes, options.dry_run, pal))
 
-    if options.settings and not options.minimal:
+    if options.list_users or options.list_sessions or options.status or options.doctor:
+        users = get_system_users()
+        sessions_raw = detect_sessions()
+        sortable = [s for s in sessions_raw if s[1] != TTY_OPTION_EXEC]
+        tty_entry = next((s for s in sessions_raw if s[1] == TTY_OPTION_EXEC), None)
+        try:
+            sortable = sort_sessions(sortable)
+        except Exception:
+            pass
+        ordered_sessions = sortable + ([tty_entry] if tty_entry else [])
+        try:
+            last_used_exec = get_last_used()
+        except Exception:
+            last_used_exec = None
+
+        if options.list_users:
+            raise SystemExit(cmd_list_users(users, user_settings, options.json, pal))
+        if options.list_sessions:
+            raise SystemExit(cmd_list_sessions(ordered_sessions, user_settings, last_used_exec, options.json, pal))
+        if options.status:
+            raise SystemExit(cmd_status(user_settings, users, ordered_sessions, last_used_exec, options.json, pal))
+        if options.doctor:
+            raise SystemExit(cmd_doctor(user_settings, users, ordered_sessions, options.json, pal))
+
+    if options.settings:
         users = get_system_users()
         sessions = detect_sessions()
-        run_settings_menu(users=users, current_settings=user_settings, available_sessions=sessions)
+        if options.minimal:
+            run_minimal_settings_menu(
+                users=users,
+                persisted_settings=persisted_settings,
+                available_sessions=sessions,
+                color_mode=color_mode,
+                lang_override=runtime_overrides.get("language"),
+            )
+        else:
+            run_settings_menu(users=users, current_settings=user_settings, available_sessions=sessions)
         return
 
-    if options.minimal:
-        import getpass
-        try:
-            known_users = get_system_users()
-        except Exception:
-            known_users = []
-        if not known_users:
-            known_users = [os.environ.get("USER") or "user"]
-        configured_user = str(user_settings.get("default_user") or "")
-        selected_user = options.user or (configured_user if configured_user in known_users else known_users[0])
-        if selected_user not in known_users:
-            print(f"botyaradm: user not found: {selected_user}", file=sys.stderr)
-            return
-        needs_password = options.password or (bool(user_settings.get("require_password")) and not options.no_password)
-        if needs_password:
-            from auth import verify_password
-            try:
-                answer = getpass.getpass(f"Password for {selected_user}: ")
-            except (EOFError, KeyboardInterrupt):
-                print("\nCancelled.")
-                return
-            if not verify_password(selected_user, answer):
-                print("Authentication failed.", file=sys.stderr)
-                return
-        print("botyaradm — minimal TTY status")
-        print(f"User: {selected_user}")
-        print(f"Settings file: {SETTINGS_FILE}")
-        for key in ("language", "theme", "require_password", "auto_select_timeout", "default_user"):
-            print(f"{key}: {user_settings.get(key)}")
-        print("\nAvailable DE/WM sessions:")
-        for name, command in detect_sessions():
-            print(f"  {name} [{command}]")
-        return
+    # ─── Защита: не запускаем сессию внутри уже работающей графической сессии ───
+    if (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and not options.dry_run:
+        print(tr("cli_gui_running"))
+        print(tr("cli_tty_only"))
+        sys.exit(0)
 
-    greetd_mode = is_greetd_mode(args)
-    if greetd_mode and not has_greetd_socket():
+    greetd_mode = bool(options.greetd or is_greetd_mode(args))
+    if greetd_mode and not options.dry_run and not has_greetd_socket():
         print(tr("greetd_no_socket"), file=sys.stderr)
         sys.exit(1)
+
+    # ─── Прямой запуск DE/WM (--launch / -e) ───
+    if options.launch is not None:
+        users = get_system_users()
+        all_sessions = detect_sessions()
+        chosen = resolve_session_cli_arg(options.launch, all_sessions)
+        if chosen is None:
+            print(
+                pal.paint("error", f"botyaradm: session not found: {options.launch} (try --list-sessions)"),
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        display_name, exec_cmd = chosen
+        requested_user = options.user
+        if requested_user:
+            if requested_user not in users:
+                print(f"[botyaradm] Unknown user: {requested_user}", file=sys.stderr)
+                raise SystemExit(2)
+            selected_user = requested_user
+        else:
+            default_user = str(user_settings.get("default_user", users[0]))
+            selected_user = default_user if default_user in users else users[0]
+
+        require_password = bool(user_settings.get("require_password", False))
+        if force_password:
+            require_password = True
+        if skip_password:
+            require_password = False
+
+        if options.dry_run:
+            if force_password and not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                raise SystemExit(1)
+            stype = get_session_type(exec_cmd)
+            print(pal.paint("success", f"[dry-run] Launch simulation for '{display_name}':"))
+            print(f"  Command: {exec_cmd}")
+            print(f"  Type:    {stype}")
+            print(f"  User:    {selected_user}")
+            print(f"  Greetd:  {greetd_mode}")
+            if exec_cmd != TTY_OPTION_EXEC:
+                print(f"  XDG env: {', '.join(get_session_desktop_env(exec_cmd, stype))}")
+            return
+
+        if greetd_mode:
+            gs = GreetdAuthSession()
+            try:
+                auth_state = gs.begin(selected_user)
+                if auth_state == "error":
+                    print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=gs.error_text)), file=sys.stderr)
+                    raise SystemExit(1)
+                if auth_state == "ready" and require_password:
+                    if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                        gs.cancel()
+                        raise SystemExit(1)
+                while gs.state in ("prompt_secret", "prompt_visible"):
+                    is_vis = gs.state == "prompt_visible"
+                    lbl = gs.prompt_text.rstrip(": ").strip() if is_vis else None
+                    ok_step = verify_minimal_password(
+                        selected_user,
+                        lambda _u, ans: gs.submit(ans) in ("ready", "prompt_secret", "prompt_visible"),
+                        user_settings,
+                        color_mode=color_mode,
+                        echo_input=is_vis,
+                        prompt_label=lbl,
+                        max_attempts=1,
+                    )
+                    if not ok_step:
+                        gs.cancel()
+                        raise SystemExit(1)
+                ok, launch_err = launch_greetd(gs, exec_cmd, display_name, username=selected_user)
+                if not ok:
+                    print(pal.paint("error", launch_err), file=sys.stderr)
+                    raise SystemExit(1)
+            finally:
+                gs.close()
+            return
+
+        if require_password and not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+            raise SystemExit(1)
+        launch(exec_cmd, display_name, username=selected_user)
+        return
+
+    # ─── Минималистичный цветной выбор DE/WM (-m / --minimal) ───
+    if options.minimal:
+        try:
+            users = get_system_users()
+        except Exception:
+            users = []
+        if not users:
+            users = [os.environ.get("USER") or "user"]
+
+        requested_user = options.user
+        if requested_user:
+            if requested_user not in users:
+                print(f"botyaradm: user not found: {requested_user}", file=sys.stderr)
+                raise SystemExit(2)
+            selected_user = requested_user
+        elif len(users) == 1:
+            selected_user = users[0]
+        elif bool(user_settings.get("ask_user_always", False)):
+            chosen_u = select_minimal_user(users, user_settings, color_mode=color_mode)
+            if chosen_u is None:
+                return
+            selected_user = chosen_u
+        else:
+            default_user = str(user_settings.get("default_user", users[0]))
+            selected_user = default_user if default_user in users else users[0]
+
+        require_password = bool(user_settings.get("require_password", False))
+        if force_password:
+            require_password = True
+        if skip_password:
+            require_password = False
+
+        greetd_session: GreetdAuthSession | None = (
+            GreetdAuthSession() if (greetd_mode and not options.dry_run) else None
+        )
+        try:
+            if greetd_session is not None:
+                try:
+                    auth_state = greetd_session.begin(selected_user)
+                except GreetdError as exc:
+                    print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=exc.description)), file=sys.stderr)
+                    raise SystemExit(1)
+                if auth_state == "error":
+                    print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=greetd_session.error_text)), file=sys.stderr)
+                    raise SystemExit(1)
+                if auth_state == "ready" and require_password:
+                    if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                        greetd_session.cancel()
+                        raise SystemExit(1)
+                while greetd_session.state in ("prompt_secret", "prompt_visible"):
+                    is_vis = greetd_session.state == "prompt_visible"
+                    lbl = greetd_session.prompt_text.rstrip(": ").strip() if is_vis else None
+                    ok_step = verify_minimal_password(
+                        selected_user,
+                        lambda _u, ans: greetd_session.submit(ans) in ("ready", "prompt_secret", "prompt_visible"),
+                        user_settings,
+                        color_mode=color_mode,
+                        echo_input=is_vis,
+                        prompt_label=lbl,
+                        max_attempts=1,
+                    )
+                    if not ok_step:
+                        greetd_session.cancel()
+                        raise SystemExit(1)
+            elif require_password and not options.dry_run:
+                if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                    raise SystemExit(1)
+
+            raw_sessions = detect_sessions()
+            tty_entry = next((s for s in raw_sessions if s[1] == TTY_OPTION_EXEC), None)
+            sortable = [s for s in raw_sessions if s[1] != TTY_OPTION_EXEC]
+            try:
+                sortable = sort_sessions(sortable)
+            except Exception:
+                pass
+            all_sessions = sortable + ([tty_entry] if tty_entry else [])
+            try:
+                last_used_exec = get_last_used()
+            except Exception:
+                last_used_exec = None
+
+            exit_code = run_minimal_session_loop(
+                users=users,
+                selected_user=selected_user,
+                persisted_settings=persisted_settings,
+                runtime_overrides=runtime_overrides,
+                all_sessions=all_sessions,
+                last_used_exec=last_used_exec,
+                greetd_session=greetd_session,
+                dry_run=options.dry_run,
+                color_mode=color_mode,
+            )
+            raise SystemExit(exit_code)
+        finally:
+            if greetd_session is not None:
+                greetd_session.close()
 
     # Если в текущей загрузке ядра сессия уже запускалась (пользователь нажал
     # «Выход» / Logout в DE и вернулся в botyaradm) — отключаем автовыбор по таймеру.
     returned_from_session = was_session_launched_this_boot()
 
-    # ─── Очистка экрана перед запуском (всегда включена) ───
-    clear_terminal()
+    # ─── Очистка экрана перед запуском (если не передан --no-clear) ───
+    if not options.no_clear:
+        clear_terminal()
     if returned_from_session and greetd_mode:
         # Возврат после «Выхода» из DE: строка в tty/journal подтверждает,
         # что гриттер действительно перезапустился.
@@ -576,18 +954,20 @@ def main(argv: list[str] | None = None) -> None:
                         greetd_session.cancel()
                         reauthenticate_needed = True
                         break
-                    clear_terminal()
+                    if not options.no_clear:
+                        clear_terminal()
                     return
 
                 display_name, exec_cmd = result
 
                 if exec_cmd == SETTINGS_OPTION_EXEC:
                     # [w] — полноценное меню настроек (не мастер настройки).
-                    user_settings = run_settings_menu(
+                    persisted_settings = run_settings_menu(
                         users=users,
-                        current_settings=user_settings,
+                        current_settings=persisted_settings,
                         available_sessions=all_sessions,
                     )
+                    user_settings = {**persisted_settings, **runtime_overrides}
                     set_language(user_settings.get("language"))
 
                     # Автоперезапуск после успешного обновления (git pull изменил файлы).

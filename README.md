@@ -469,20 +469,39 @@ What `--uninstall` does:
 
 | Option | Description |
 | --- | --- |
-| `-h`, `--help` | Show help in the configured language; English if no settings file exists |
+| `-h`, `--help` | Show help in the configured language (or `-l ru`/`-l en`) |
 | `-v`, `--version` | Print the application version identifier (option case is ignored) |
-| `-m`, `--minimal` | No curses or screen clearing: optional password prompt, settings and DE/WM list |
-| `-s`, `--settings` | Open only the full-screen settings menu |
+| `-m`, `--minimal` | Colored minimal inline DE/WM selector & real session launcher (no curses) |
+| `-s`, `--settings` | Open settings (combined with `-m` / `-ms`: colored minimal inline settings menu) |
 | `-c`, `--config` | Pick an installed terminal editor and open the active `settings.json` |
 | `-g`, `--greetd` | Run as a greeter for the `greetd` daemon (uses `$GREETD_SOCK`) |
+| `-w`, `--setup`, `--wizard` | Force-open the initial Setup Wizard |
+| `-e`, `--launch SESSION` | Directly launch a DE/WM by name, command, or fuzzy match (`--session`) |
+| `--power ACTION` | Run a CLI power action: `reboot`, `poweroff`, or `suspend` |
+| `-t`, `--theme SPEC` | Override color theme for this run (ID, name, `random`, `random_dark`, etc.) |
+| `-l`, `--lang CODE` | Override interface language for this run (`ru` \| `en`) |
+| `-u`, `--user NAME` | Select a user; `--user=NAME` is also accepted |
 | `-n`, `--no-autostart` | Disable the auto-launch countdown timer for this invocation |
-| `--setup` | Force-open the initial Setup Wizard |
-| `--user NAME` | Select a user; `--user=NAME` is also accepted |
+| `--timeout SEC` | Override auto-launch timeout for this invocation (`0..300`) |
 | `--password`, `--no-password` | Override password prompting for this invocation only |
-| `--check` | Check curses and interactive TTY availability |
+| `--logo STYLE`, `--no-logo` | Override ASCII logo style (`classic`, `block`, `cat`...) or hide it |
+| `--pointer=SYM` | Override selection pointer symbol (`>>`, `>`, `->`, ...) |
+| `--no-borders`, `--no-hints`, `--no-status-bar`, `--no-greeting`, `--no-clear` | Disable borders, hints, status bar, greeting, or terminal clearing |
+| `--12h` / `--24h` | Override clock format for this run |
+| `--color`, `--no-color` | Force or disable ANSI colors (`--monochrome`) |
+| `-d`, `--dry-run` | Simulate session launch / power / config changes without executing |
+| `--status`, `--doctor`, `--check` | Show status summary, full system diagnostics, or curses/TTY check |
+| `--list-sessions`, `--list-themes`, `--list-users`, `--list-ascii` | Colored lists of sessions, themes (with swatches), users, and ASCII styles |
+| `--preview-logo [STYLE]` | Print the current or specified ASCII logo in the active theme colors |
+| `--history`, `--clear-history` | Show or clear launch history (`history.json`) |
+| `--config-path`, `--show-config` | Print active config paths or current `settings.json` |
+| `--get KEY`, `--set KEY=VALUE`, `--reset` | Read, update & save settings (repeatable), or reset to defaults |
+| `--export-config FILE`, `--import-config FILE` | Export or import `settings.json` (`-` supported for stdin/stdout) |
+| `--update` | Check for and install updates via `git pull --ff-only` |
+| `-j`, `--json`, `-y`, `--yes` | Machine-readable JSON output for info commands, and auto-confirm prompts |
 | `--uninstall` | Interactive full uninstaller & Display Manager restorer |
 
-Options can be combined: `botyaradm -s -m` prints settings in plain-text mode and `botyaradm -c` opens the editor. **Option names** are case-insensitive (`-V` equals `-v`); values such as usernames remain case-sensitive. Unknown options print an error and the help text.
+Options can be combined: `botyaradm -m -s` (or `-ms`) opens the colored minimal interactive settings menu inline, `botyaradm -m -t tokyo_night` opens the colored minimal DE/WM launcher in Tokyo Night, and `botyaradm --set theme=nord language=en` updates and saves settings in one command. **Option names** are case-insensitive (`-V` equals `-v`); values such as usernames remain case-sensitive. Unknown options print an error and the help text.
 
 ---
 
