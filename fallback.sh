@@ -135,5 +135,23 @@ else
 exec ${SELECTED_CMD}
 XINITRC_EOF
     chmod 755 "$XINITRC"
-    exec startx "$XINITRC"
+
+    # vt<N> -keeptty не даёт Xorg уехать на свободный VT и потерять
+    # controlling tty: тогда после «Выхода» из DE снова появляется экран
+    # входа, а не голый login-prompt.
+    #
+    # Номер VT берём ТОЛЬКО из реального tty: -- vtN, взятый не оттуда
+    # (например, из чужого XDG_VTNR при запуске из графического
+    # терминала), отправит Xorg на чужой VT. Если tty не виртуальная
+    # консоль (pty, ssh) — оставляем решение за startx.
+    STARTX_ARGS=()
+    CUR_TTY="$(tty 2>/dev/null || true)"
+    case "$CUR_TTY" in
+        /dev/tty[0-9]*)
+            VT_NUM="${CUR_TTY#/dev/tty}"
+            STARTX_ARGS=("--" "vt${VT_NUM}" "-keeptty")
+            ;;
+    esac
+
+    exec startx "$XINITRC" "${STARTX_ARGS[@]}"
 fi

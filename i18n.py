@@ -406,6 +406,31 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "greetd_no_startx": "Не установлен startx (пакет xorg-xinit) — он необходим для запуска X11-сессий.",
         "greetd_start_failed": "Не удалось запустить сессию через greetd.",
         "greetd_launch_err_banner": " [!] Ошибка запуска: {err} (нажми любую клавишу)",
+        "greetd_returned_from_session": (
+            "[botyaradm] Возврат из сессии ({details}) — запускаю экран входа…"
+        ),
+        "greetd_hold_press_key": "[botyaradm] Нажми любую клавишу, чтобы попробовать снова… ",
+        "greetd_wizard_cancelled": (
+            "[botyaradm] Мастер настройки отменён — возвращаюсь к экрану входа."
+        ),
+        "greetd_auth_cancelled": "[botyaradm] Вход отменён — возвращаюсь к экрану входа.",
+        "greetd_interrupted": (
+            "[botyaradm] Экран входа остановлен (Ctrl+C). greetd перезапустит его сам —\n"
+            "[botyaradm] экран входа не завершается, чтобы не оказаться в голом tty."
+        ),
+        "greetd_restart_help": (
+            "\n[botyaradm] Экран входа завершился до создания сессии.\n"
+            "[botyaradm] Если это случилось сразу после «Выхода» из DE/WM и ты остался в tty —\n"
+            "[botyaradm] greetd не смог перезапустить команду из [default_session], а systemd\n"
+            "[botyaradm] после 5 падений подряд оставил VT обычному getty (start-limit-hit).\n"
+            "[botyaradm] Что проверить:\n"
+            "[botyaradm]   journalctl -b -u greetd.service -n 50 --no-pager\n"
+            "[botyaradm]   sudo systemctl status greetd.service\n"
+            "[botyaradm] Быстрое лечение:\n"
+            "[botyaradm]   sudo systemctl reset-failed greetd && sudo systemctl restart greetd\n"
+            "[botyaradm] Полная профилактика от «проваливания в tty» ставится установщиком:\n"
+            "[botyaradm]   sudo /opt/botyaradm/greetd-install.sh"
+        ),
 
         # CLI --help
         "cli_help": (
@@ -710,6 +735,31 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "greetd_no_startx": "startx (xorg-xinit) is not installed — required to start X11 sessions.",
         "greetd_start_failed": "Failed to start session via greetd.",
         "greetd_launch_err_banner": " [!] Launch error: {err} (press any key)",
+        "greetd_returned_from_session": (
+            "[botyaradm] Returned from session ({details}) — starting the login screen…"
+        ),
+        "greetd_hold_press_key": "[botyaradm] Press any key to try again… ",
+        "greetd_wizard_cancelled": (
+            "[botyaradm] Setup wizard cancelled — returning to the login screen."
+        ),
+        "greetd_auth_cancelled": "[botyaradm] Login cancelled — returning to the login screen.",
+        "greetd_interrupted": (
+            "[botyaradm] The login screen was interrupted (Ctrl+C). greetd will restart it —\n"
+            "[botyaradm] the screen is kept alive so you are not dropped to a bare tty."
+        ),
+        "greetd_restart_help": (
+            "\n[botyaradm] The login screen exited before creating a session.\n"
+            "[botyaradm] If this happened right after logging out of your DE/WM and you were\n"
+            "[botyaradm] dropped to a bare tty, greetd failed to restart [default_session] and\n"
+            "[botyaradm] systemd gave up after 5 crashes (start-limit-hit), handing the VT to getty.\n"
+            "[botyaradm] What to check:\n"
+            "[botyaradm]   journalctl -b -u greetd.service -n 50 --no-pager\n"
+            "[botyaradm]   sudo systemctl status greetd.service\n"
+            "[botyaradm] Quick fix:\n"
+            "[botyaradm]   sudo systemctl reset-failed greetd && sudo systemctl restart greetd\n"
+            "[botyaradm] For a permanent fix (no more drops to a bare tty), re-run the installer:\n"
+            "[botyaradm]   sudo /opt/botyaradm/greetd-install.sh"
+        ),
 
         # CLI --help
         "cli_help": (
