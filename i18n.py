@@ -197,6 +197,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "opt_time_24h": "24ч",
         "opt_show_seconds": "Показывать секунды в часах",
         "opt_show_borders": "Обводка (рамки) у всех меню",
+        "opt_border_style": "Стиль рамок меню",
         "opt_pointer_style": "Указатель выбранного пункта",
         "opt_hidden_sessions": "Скрыть DE/WM",
         "opt_show_ascii_logo": "ASCII-логотип в шапке",
@@ -224,6 +225,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "pointer_step_label": "Указатель",
         "pointer_title": "Выбери указатель выбранного пункта:",
         "pointer_subtitle": "Будет использоваться во всех меню botyaradm",
+
+        "border_step_label": "Рамки",
+        "border_title": "Выбери стиль рамок меню:",
+        "border_subtitle": "Стрелки — живой предпросмотр! Используется во всех меню",
 
         "theme_step_label": "Тема",
         "theme_title": "Выбери тему оформления:",
@@ -457,6 +462,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
             "      --logo STYLE      Стиль ASCII-логотипа (classic, block, slant, cyber, cat...)\n"
             "      --no-logo         Скрыть ASCII-логотип\n"
             "      --pointer=SYM     Указатель выбранного пункта (>>, >, ->, ...)\n"
+            "      --border-style S  Стиль рамок меню (classic, rounded, double, heavy...)\n"
             "      --no-borders      Отключить рамки меню\n"
             "      --no-hints        Скрыть подсказки клавиш внизу\n"
             "      --no-status-bar   Скрыть строку статуса\n"
@@ -579,6 +585,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "opt_time_24h": "24h",
         "opt_show_seconds": "Show seconds in clock",
         "opt_show_borders": "Show borders in all menus",
+        "opt_border_style": "Menu border style",
         "opt_pointer_style": "Selection pointer style",
         "opt_hidden_sessions": "Hide DE/WM",
         "opt_show_ascii_logo": "ASCII logo in header",
@@ -606,6 +613,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "pointer_step_label": "Pointer",
         "pointer_title": "Choose selection pointer style:",
         "pointer_subtitle": "Used across all botyaradm menus",
+
+        "border_step_label": "Borders",
+        "border_title": "Choose menu border style:",
+        "border_subtitle": "Arrows — live preview! Used across all botyaradm menus",
 
         "theme_step_label": "Theme",
         "theme_title": "Choose a color theme:",
@@ -839,6 +850,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
             "      --logo STYLE      Override ASCII logo style (classic, block, slant, cyber...)\n"
             "      --no-logo         Hide the ASCII logo\n"
             "      --pointer=SYM     Override selection pointer (>>, >, ->, ...)\n"
+            "      --border-style S  Override menu border style (classic, rounded, double...)\n"
             "      --no-borders      Disable menu borders\n"
             "      --no-hints        Hide bottom keybind hints\n"
             "      --no-status-bar   Hide the status bar\n"

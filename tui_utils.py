@@ -4,9 +4,11 @@ tui_utils.py — Общие утилиты для TUI и управления т
 
 import curses
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 
 from ascii_art import ASCII_PRESETS
+from i18n import get_language
 
 ASCII_LOGO = list(ASCII_PRESETS["classic"])
 
@@ -182,4 +184,215 @@ def format_hour_label(hour: int, time_format: str = "24h") -> str:
         suffix = "AM" if hour < 12 else "PM"
         return f"{hour12:02d}:00 {suffix}"
     return f"{hour:02d}:00"
+
+
+# ─── Стили рамок меню ─────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class BorderStyle:
+    """Набор символов для отрисовки рамок меню."""
+
+    id: str
+    name_ru: str
+    name_en: str
+    desc_ru: str
+    desc_en: str
+    tl: str
+    tr: str
+    bl: str
+    br: str
+    h_top: str
+    h_bot: str
+    v_left: str
+    v_right: str
+    hdr_tl: str
+    hdr_tr: str
+    hdr_bl: str
+    hdr_br: str
+    hdr_h_top: str
+    hdr_h_bot: str
+    hdr_v_left: str
+    hdr_v_right: str
+    sep: str
+
+
+_BORDER_STYLES_LIST: tuple[BorderStyle, ...] = (
+    BorderStyle(
+        id="classic",
+        name_ru="Классический ASCII",
+        name_en="Classic ASCII",
+        desc_ru="+===+ шапка и +---+ списки",
+        desc_en="+===+ header and +---+ boxes",
+        tl="+", tr="+", bl="+", br="+",
+        h_top="-", h_bot="-", v_left="|", v_right="|",
+        hdr_tl="+", hdr_tr="+", hdr_bl="+", hdr_br="+",
+        hdr_h_top="=", hdr_h_bot="=", hdr_v_left="|", hdr_v_right="|",
+        sep="-",
+    ),
+    BorderStyle(
+        id="rounded",
+        name_ru="Скруглённый (Rounded)",
+        name_en="Rounded Unicode",
+        desc_ru="╭───╮ мягкие скруглённые углы",
+        desc_en="╭───╮ smooth rounded corners",
+        tl="╭", tr="╮", bl="╰", br="╯",
+        h_top="─", h_bot="─", v_left="│", v_right="│",
+        hdr_tl="╭", hdr_tr="╮", hdr_bl="╰", hdr_br="╯",
+        hdr_h_top="─", hdr_h_bot="─", hdr_v_left="│", hdr_v_right="│",
+        sep="─",
+    ),
+    BorderStyle(
+        id="single",
+        name_ru="Тонкий (Single)",
+        name_en="Single Line",
+        desc_ru="┌───┐ чёткие тонкие линии",
+        desc_en="┌───┐ crisp thin box lines",
+        tl="┌", tr="┐", bl="└", br="┘",
+        h_top="─", h_bot="─", v_left="│", v_right="│",
+        hdr_tl="┌", hdr_tr="┐", hdr_bl="└", hdr_br="┘",
+        hdr_h_top="─", hdr_h_bot="─", hdr_v_left="│", hdr_v_right="│",
+        sep="─",
+    ),
+    BorderStyle(
+        id="double",
+        name_ru="Двойной (Double)",
+        name_en="Double Line",
+        desc_ru="╔═══╗ двойные контурные линии",
+        desc_en="╔═══╗ classic double-line frame",
+        tl="╔", tr="╗", bl="╚", br="╝",
+        h_top="═", h_bot="═", v_left="║", v_right="║",
+        hdr_tl="╔", hdr_tr="╗", hdr_bl="╚", hdr_br="╝",
+        hdr_h_top="═", hdr_h_bot="═", hdr_v_left="║", hdr_v_right="║",
+        sep="═",
+    ),
+    BorderStyle(
+        id="heavy",
+        name_ru="Жирный (Heavy)",
+        name_en="Heavy Bold",
+        desc_ru="┏━━━┓ плотная толстая рамка",
+        desc_en="┏━━━┓ thick heavy frame",
+        tl="┏", tr="┓", bl="┗", br="┛",
+        h_top="━", h_bot="━", v_left="┃", v_right="┃",
+        hdr_tl="┏", hdr_tr="┓", hdr_bl="┗", hdr_br="┛",
+        hdr_h_top="━", hdr_h_bot="━", hdr_v_left="┃", hdr_v_right="┃",
+        sep="━",
+    ),
+    BorderStyle(
+        id="dashed",
+        name_ru="Пунктирный (Dashed)",
+        name_en="Dashed",
+        desc_ru="┌╌╌╌┐ воздушный пунктирный контур",
+        desc_en="┌╌╌╌┐ light dashed outline",
+        tl="┌", tr="┐", bl="└", br="┘",
+        h_top="╌", h_bot="╌", v_left="┆", v_right="┆",
+        hdr_tl="┌", hdr_tr="┐", hdr_bl="└", hdr_br="┘",
+        hdr_h_top="╌", hdr_h_bot="╌", hdr_v_left="┆", hdr_v_right="┆",
+        sep="╌",
+    ),
+    BorderStyle(
+        id="blocks",
+        name_ru="Пиксельный (Blocks)",
+        name_en="Pixel Blocks",
+        desc_ru="▛▀▀▀▜ плотная блочная рамка",
+        desc_en="▛▀▀▀▜ solid block-art border",
+        tl="▛", tr="▜", bl="▙", br="▟",
+        h_top="▀", h_bot="▄", v_left="▌", v_right="▐",
+        hdr_tl="▛", hdr_tr="▜", hdr_bl="▙", hdr_br="▟",
+        hdr_h_top="▀", hdr_h_bot="▄", hdr_v_left="▌", hdr_v_right="▐",
+        sep="▀",
+    ),
+    BorderStyle(
+        id="ascii_double",
+        name_ru="Решётки ASCII (#===#)",
+        name_en="ASCII Hash (#===#)",
+        desc_ru="#===# ретро-рамка с углами #",
+        desc_en="#===# retro frame with # corners",
+        tl="#", tr="#", bl="#", br="#",
+        h_top="=", h_bot="=", v_left="|", v_right="|",
+        hdr_tl="#", hdr_tr="#", hdr_bl="#", hdr_br="#",
+        hdr_h_top="=", hdr_h_bot="=", hdr_v_left="|", hdr_v_right="|",
+        sep="=",
+    ),
+    BorderStyle(
+        id="minimal_line",
+        name_ru="Только линии (Minimal)",
+        name_en="Lines Only (Minimal)",
+        desc_ru="─── горизонтальные разделители без боков",
+        desc_en="─── horizontal lines without side walls",
+        tl="─", tr="─", bl="─", br="─",
+        h_top="─", h_bot="─", v_left=" ", v_right=" ",
+        hdr_tl="─", hdr_tr="─", hdr_bl="─", hdr_br="─",
+        hdr_h_top="─", hdr_h_bot="─", hdr_v_left=" ", hdr_v_right=" ",
+        sep="─",
+    ),
+)
+
+BORDER_STYLES: dict[str, BorderStyle] = {s.id: s for s in _BORDER_STYLES_LIST}
+BORDER_STYLE_IDS: tuple[str, ...] = tuple(s.id for s in _BORDER_STYLES_LIST)
+
+
+def get_border_style(style_id: str | None) -> BorderStyle:
+    """Возвращает BorderStyle по ID (или classic по умолчанию)."""
+    if style_id and style_id in BORDER_STYLES:
+        return BORDER_STYLES[style_id]
+    return BORDER_STYLES["classic"]
+
+
+def get_border_styles(lang: str | None = None) -> list[tuple[str, str, str]]:
+    """Возвращает список [(id, название, описание)] на текущем языке."""
+    active = lang if lang in ("ru", "en") else get_language()
+    if active == "en":
+        return [(s.id, s.name_en, s.desc_en) for s in _BORDER_STYLES_LIST]
+    return [(s.id, s.name_ru, s.desc_ru) for s in _BORDER_STYLES_LIST]
+
+
+def get_border_style_name(style_id: str | None, lang: str | None = None) -> str:
+    """Возвращает локализованное название стиля рамок."""
+    s = get_border_style(style_id)
+    active = lang if lang in ("ru", "en") else get_language()
+    return s.name_en if active == "en" else s.name_ru
+
+
+def format_box_top(
+    box_w: int,
+    style: BorderStyle,
+    title: str = "",
+    right_badge: str = "",
+    is_header: bool = False,
+) -> str:
+    """Формирует верхнюю границу блока шириной box_w."""
+    tl = style.hdr_tl if is_header else style.tl
+    tr_ch = style.hdr_tr if is_header else style.tr
+    h_ch = style.hdr_h_top if is_header else style.h_top
+    inner_w = max(0, box_w - 2)
+    if not title:
+        if right_badge:
+            fill = max(0, inner_w - len(right_badge))
+            return (tl + (h_ch * fill) + right_badge + tr_ch)[:box_w]
+        return (tl + (h_ch * inner_w) + tr_ch)[:box_w]
+    prefix = f"{tl}{h_ch}[ {title} ]"
+    fill = max(0, box_w - len(prefix) - len(right_badge) - 1)
+    return (prefix + (h_ch * fill) + right_badge + tr_ch)[:box_w]
+
+
+def format_box_bottom(
+    box_w: int,
+    style: BorderStyle,
+    right_badge: str = "",
+    is_header: bool = False,
+) -> str:
+    """Формирует нижнюю границу блока шириной box_w."""
+    bl = style.hdr_bl if is_header else style.bl
+    br = style.hdr_br if is_header else style.br
+    h_ch = style.hdr_h_bot if is_header else style.h_bot
+    inner_w = max(0, box_w - 2)
+    fill = max(0, inner_w - len(right_badge))
+    return (bl + (h_ch * fill) + right_badge + br)[:box_w]
+
+
+def format_sep_line(box_w: int, style: BorderStyle) -> str:
+    """Формирует разделительную линию шириной box_w."""
+    return (style.sep * max(0, box_w))[:box_w]
+
 

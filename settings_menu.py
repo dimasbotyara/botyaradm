@@ -29,6 +29,7 @@ from config import (
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     AUTO_SELECT_TIMEOUT_OPTIONS,
+    BORDER_STYLE,
     DEFAULT_LANGUAGE,
     DEFAULT_THEME,
     POINTER_STYLE,
@@ -73,10 +74,17 @@ from themes import (
     theme_spec_name,
 )
 from tui_utils import (
+    BORDER_STYLE_IDS,
     decode_escape_sequence,
+    format_box_bottom,
+    format_box_top,
     format_heading_pointer,
     format_hour_label,
     format_pointer,
+    format_sep_line,
+    get_border_style,
+    get_border_style_name,
+    get_border_styles,
     safe_addstr,
     truncate,
 )
@@ -101,6 +109,7 @@ def _draw_settings_box(
     searchable: bool = False,
     search_mode: bool = False,
     search_query: str = "",
+    border_style: str = BORDER_STYLE,
 ) -> int:
     """Отрисовывает экран меню настроек. Возвращает число видимых строк."""
     if banner_left is None:
@@ -120,6 +129,7 @@ def _draw_settings_box(
         stdscr.refresh()
         return 1
 
+    bstyle = get_border_style(border_style)
     box_w = min(74, max_x - 2)
     inner_w = box_w - 2
     left = max(1, (max_x - box_w) // 2)
@@ -147,14 +157,15 @@ def _draw_settings_box(
     gap_banner = max(1, inner_w - len(banner_left) - len(banner_right))
     banner_mid = (banner_left + (" " * gap_banner) + banner_right)[:inner_w]
     if show_borders:
-        top_border = "+" + "=" * inner_w + "+"
+        top_border = format_box_top(box_w, bstyle, is_header=True)
+        bot_border = format_box_bottom(box_w, bstyle, is_header=True)
         safe_addstr(stdscr, y, left, top_border, attrs["border"])
         y += 1
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        safe_addstr(stdscr, y, left, bstyle.hdr_v_left, attrs["border"])
         safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        safe_addstr(stdscr, y, left + box_w - 1, bstyle.hdr_v_right, attrs["border"])
         y += 1
-        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        safe_addstr(stdscr, y, left, bot_border, attrs["border"])
         y += 1
     else:
         safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
@@ -192,13 +203,11 @@ def _draw_settings_box(
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
     counter = f"{selected_idx + 1}/{len(rows)}" if rows else "0/0"
     if show_borders:
-        list_title = f"+-[ {list_title_base} ({counter}) ]"
-        fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
         safe_addstr(
             stdscr,
             y,
             left,
-            (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
+            format_box_top(box_w, bstyle, title=f"{list_title_base} ({counter})", right_badge=top_scroll),
             attrs["border"],
         )
     else:
@@ -216,7 +225,7 @@ def _draw_settings_box(
     if not rows:
         empty_msg = tr("empty_search")
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         safe_addstr(
             stdscr,
             y,
@@ -225,7 +234,7 @@ def _draw_settings_box(
             attrs["dim"],
         )
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
         end_idx = 0
     else:
@@ -257,7 +266,7 @@ def _draw_settings_box(
             gap = max(1, inner_w - len(left_part) - len(right_value) - 1)
 
             if show_borders:
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
             if is_sel:
                 row_text = (left_part + (" " * gap) + right_value + " ")[:inner_w]
                 if len(row_text) < inner_w:
@@ -284,18 +293,17 @@ def _draw_settings_box(
                     )
                 safe_addstr(stdscr, y, left + box_w - 2, " ", label_attr)
             if show_borders:
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
             y += 1
 
     hidden_below = max(0, len(rows) - end_idx)
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
     if show_borders:
-        fill_b = max(0, inner_w - len(bot_scroll))
         safe_addstr(
             stdscr,
             y,
             left,
-            ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+            format_box_bottom(box_w, bstyle, right_badge=bot_scroll),
             attrs["border"],
         )
     elif bot_scroll:
@@ -311,7 +319,7 @@ def _draw_settings_box(
     # ─── 4. Подвал с подсказками ───────────────────────
     if show_hints:
         if show_borders and y < max_y - 1:
-            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
             y += 1
         if y < max_y:
             if search_mode:
@@ -339,12 +347,14 @@ def _hidden_sessions_screen(
     pointer_style: str,
     show_hints: bool,
     theme_resolver: Callable[[], str] | None = None,
+    border_style: str = BORDER_STYLE,
 ) -> list[str]:
     """
     Подэкран выбора скрытых DE/WM и TTY (чекбоксы).
     [Space/Enter] переключает видимость, [Esc/q] возвращается назад.
     Скрыть последний оставшийся видимый пункт нельзя.
     """
+    bstyle = get_border_style(border_style)
     items = list(available_sessions)
     selected_idx = 0
     scroll_offset = 0
@@ -393,14 +403,15 @@ def _hidden_sessions_screen(
             gap_b = max(1, inner_w - len(banner_left) - len(banner_right))
             banner_mid = (banner_left + (" " * gap_b) + banner_right)[:inner_w]
             if show_borders:
-                top_border = "+" + "=" * inner_w + "+"
+                top_border = format_box_top(box_w, bstyle, is_header=True)
+                bot_border = format_box_bottom(box_w, bstyle, is_header=True)
                 safe_addstr(stdscr, y, left, top_border, attrs["border"])
                 y += 1
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left, bstyle.hdr_v_left, attrs["border"])
                 safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + box_w - 1, bstyle.hdr_v_right, attrs["border"])
                 y += 1
-                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                safe_addstr(stdscr, y, left, bot_border, attrs["border"])
                 y += 1
             else:
                 safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
@@ -436,13 +447,11 @@ def _hidden_sessions_screen(
 
             top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
             if show_borders:
-                hdr = f"+-[ {tr('hs_list_title')} ]"
-                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    format_box_top(box_w, bstyle, title=tr("hs_list_title"), right_badge=top_scroll),
                     attrs["border"],
                 )
             else:
@@ -459,7 +468,7 @@ def _hidden_sessions_screen(
 
             if not items:
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 safe_addstr(
                     stdscr,
                     y,
@@ -468,7 +477,7 @@ def _hidden_sessions_screen(
                     attrs["dim"],
                 )
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
                 end_idx = 0
             else:
@@ -486,7 +495,7 @@ def _hidden_sessions_screen(
                     gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
 
                     if show_borders:
-                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                     if is_sel:
                         row = (left_part + (" " * gap) + status_tag + " ")[:inner_w]
                         safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
@@ -498,18 +507,17 @@ def _hidden_sessions_screen(
                         safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, status_tag, tag_attr)
                         safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
                     if show_borders:
-                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                     y += 1
 
             hidden_below = max(0, len(items) - end_idx)
             bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
             if show_borders:
-                fill_b = max(0, inner_w - len(bot_scroll))
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    format_box_bottom(box_w, bstyle, right_badge=bot_scroll),
                     attrs["border"],
                 )
             elif bot_scroll:
@@ -524,7 +532,7 @@ def _hidden_sessions_screen(
 
             if show_hints:
                 if show_borders and y < max_y - 1:
-                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
                     y += 1
                 if y < max_y:
                     hints = tr("hs_hints")
@@ -584,6 +592,7 @@ def _hidden_themes_screen(
     show_borders: bool,
     pointer_style: str,
     show_hints: bool,
+    border_style: str = BORDER_STYLE,
 ) -> None:
     """
     Подэкран «Скрывать темы» с мультивыбором (чекбоксы):
@@ -594,6 +603,7 @@ def _hidden_themes_screen(
       - защита от скрытия всех 39 тем (минимум 1 тема должна остаться).
     Изменения применяются и сохраняются мгновенно.
     """
+    bstyle = get_border_style(border_style)
     options = build_hidden_theme_options()
     search_corpus = [(label, desc) for _rule, label, desc in options]
     ordered_rules = [rule for rule, _label, _desc in options]
@@ -664,14 +674,15 @@ def _hidden_themes_screen(
             gap_b = max(1, inner_w - len(banner_left) - len(banner_right))
             banner_mid = (banner_left + (" " * gap_b) + banner_right)[:inner_w]
             if show_borders:
-                top_border = "+" + "=" * inner_w + "+"
+                top_border = format_box_top(box_w, bstyle, is_header=True)
+                bot_border = format_box_bottom(box_w, bstyle, is_header=True)
                 safe_addstr(stdscr, y, left, top_border, attrs["border"])
                 y += 1
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left, bstyle.hdr_v_left, attrs["border"])
                 safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + box_w - 1, bstyle.hdr_v_right, attrs["border"])
                 y += 1
-                safe_addstr(stdscr, y, left, top_border, attrs["border"])
+                safe_addstr(stdscr, y, left, bot_border, attrs["border"])
                 y += 1
             else:
                 safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
@@ -722,13 +733,11 @@ def _hidden_themes_screen(
             counter = f"{selected_idx + 1}/{view_count}" if view_count else "0/0"
             ht_title = tr("ht_list_title", counter=counter)
             if show_borders:
-                hdr = f"+-[ {ht_title} ]"
-                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    format_box_top(box_w, bstyle, title=ht_title, right_badge=top_scroll),
                     attrs["border"],
                 )
             else:
@@ -746,7 +755,7 @@ def _hidden_themes_screen(
             if not view_count:
                 empty_msg = tr("empty_search")
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 safe_addstr(
                     stdscr,
                     y,
@@ -755,7 +764,7 @@ def _hidden_themes_screen(
                     attrs["dim"],
                 )
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
                 end_idx = 0
             else:
@@ -782,7 +791,7 @@ def _hidden_themes_screen(
                     gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
 
                     if show_borders:
-                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                     if is_sel:
                         row = (left_part + (" " * gap) + status_tag + " ")[:inner_w]
                         safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
@@ -799,18 +808,17 @@ def _hidden_themes_screen(
                         safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, status_tag, tag_attr)
                         safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
                     if show_borders:
-                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                     y += 1
 
             hidden_below = max(0, view_count - end_idx)
             bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
             if show_borders:
-                fill_b = max(0, inner_w - len(bot_scroll))
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    format_box_bottom(box_w, bstyle, right_badge=bot_scroll),
                     attrs["border"],
                 )
             elif bot_scroll:
@@ -825,7 +833,7 @@ def _hidden_themes_screen(
 
             if show_hints:
                 if show_borders and y < max_y - 1:
-                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
                     y += 1
                 if y < max_y:
                     if search_mode:
@@ -964,6 +972,7 @@ def _git_update_screen(
     show_borders: bool,
     pointer_style: str,
     theme_resolver: Callable[[], str] | None = None,
+    border_style: str = BORDER_STYLE,
 ) -> bool:
     """
     Экран ручной проверки обновлений через `git pull`.
@@ -971,6 +980,7 @@ def _git_update_screen(
 
     Возвращает True, если обновление изменило файлы и нужен автоперезапуск.
     """
+    bstyle = get_border_style(border_style)
     restart_needed = False
     applied_theme = theme_resolver() if theme_resolver is not None else None
 
@@ -990,9 +1000,9 @@ def _git_update_screen(
         y = max(0, (max_y - total_h) // 2)
 
         if show_borders:
-            safe_addstr(stdscr, y, left, "+" + "=" * inner_w + "+", attrs["border"])
+            safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, is_header=True), attrs["border"])
             y += 1
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.hdr_v_left, attrs["border"])
             safe_addstr(
                 stdscr,
                 y,
@@ -1000,9 +1010,9 @@ def _git_update_screen(
                 truncate(tr("git_banner"), inner_w).ljust(inner_w),
                 attrs["accent"],
             )
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.hdr_v_right, attrs["border"])
             y += 1
-            safe_addstr(stdscr, y, left, "+" + "=" * inner_w + "+", attrs["border"])
+            safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle, is_header=True), attrs["border"])
             y += 1
         else:
             safe_addstr(
@@ -1096,11 +1106,13 @@ def _ascii_style_screen(
     pointer_style: str = ">>",
     show_hints: bool = True,
     theme_resolver: Callable[[], str] | None = None,
+    border_style: str = BORDER_STYLE,
 ) -> str | None:
     """
     Экран выбора стиля ASCII-арта с живым предпросмотром логотипа.
     Возвращает выбранный style_id или None при отмене.
     """
+    bstyle = get_border_style(border_style)
     styles_list = get_ascii_logo_styles()
     selected_idx = (
         ASCII_LOGO_STYLE_IDS.index(current_style)
@@ -1152,40 +1164,34 @@ def _ascii_style_screen(
             # Заголовок
             title_bar = tr("ascii_style_title")
             if show_borders:
-                side = max(1, (box_w - len(title_bar) - 2) // 2)
-                bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
-                safe_addstr(stdscr, y, left, bar, attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=title_bar, is_header=True), attrs["border"])
             else:
                 safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
             y += 2
 
             # Живой предпросмотр ASCII-арта (центрируем весь блок целиком)
             if show_borders:
-                p_hdr = f"+-[ {tr('ascii_preview_hdr')} ]-"
-                p_top = p_hdr + ("-" * max(0, box_w - len(p_hdr) - 1)) + "+"
-                safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=tr("ascii_preview_hdr")), attrs["border"])
                 y += 1
             max_logo_w = max((len(line) for line in preview_lines), default=0)
             pad_left = max(0, inner_w - max_logo_w) // 2
             for pline in preview_lines:
                 row_text = ((" " * pad_left) + pline)[:inner_w].ljust(inner_w)
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
             if show_borders:
-                safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle), attrs["border"])
                 y += 1
             y += 1
 
             # Список стилей
             if show_borders:
                 top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
-                hdr = f"+-[ {tr('ascii_choose_style')} ]-"
-                fill = max(0, box_w - len(hdr) - len(top_scroll) - 1)
-                safe_addstr(stdscr, y, left, (hdr + ("-" * fill) + top_scroll + "+")[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=tr("ascii_choose_style"), right_badge=top_scroll), attrs["border"])
             y += 1
 
             end_idx = min(len(styles_list), scroll_offset + visible_items)
@@ -1197,7 +1203,7 @@ def _ascii_style_screen(
                 right_part = truncate(sdesc, max(0, inner_w - len(left_part) - 3))
                 gap = max(1, inner_w - len(left_part) - len(right_part) - 1)
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 if is_sel:
                     row = (left_part + (" " * gap) + right_part + " ")[:inner_w].ljust(inner_w)
                     safe_addstr(stdscr, y, left + 1, row, attrs["selected"])
@@ -1207,14 +1213,13 @@ def _ascii_style_screen(
                     safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, right_part, attrs["dim"])
                     safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
 
             if show_borders:
                 hidden_below = len(styles_list) - end_idx
                 bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
-                fill_b = max(0, inner_w - len(bot_scroll))
-                safe_addstr(stdscr, y, left, ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle, right_badge=bot_scroll), attrs["border"])
                 y += 1
 
             if show_hints and y < max_y:
@@ -1255,11 +1260,13 @@ def _custom_ascii_text_screen(
     show_borders: bool = True,
     show_hints: bool = True,
     theme_resolver: Callable[[], str] | None = None,
+    border_style: str = BORDER_STYLE,
 ) -> str | None:
     """
     Экран ввода пользовательского текста для генерации ASCII-арта
     с живым предпросмотром результата в реальном времени.
     """
+    bstyle = get_border_style(border_style)
     text = (current_text or ASCII_CUSTOM_TEXT).strip()[:ASCII_CUSTOM_MAX_LEN]
     timeout_ms = 1000 if theme_resolver is not None else -1
     applied_theme = theme_resolver() if theme_resolver is not None else None
@@ -1294,31 +1301,27 @@ def _custom_ascii_text_screen(
 
                 title_bar = tr("ascii_custom_title")
                 if show_borders:
-                    side = max(1, (box_w - len(title_bar) - 2) // 2)
-                    bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
-                    safe_addstr(stdscr, y, left, bar, attrs["border"])
+                    safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=title_bar, is_header=True), attrs["border"])
                 else:
                     safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
                 y += 2
 
                 # Предпросмотр (центрируем весь блок целиком)
                 if show_borders:
-                    p_hdr = f"+-[ {tr('ascii_preview_hdr')} ]-"
-                    p_top = p_hdr + ("-" * max(0, box_w - len(p_hdr) - 1)) + "+"
-                    safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
+                    safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=tr("ascii_preview_hdr")), attrs["border"])
                     y += 1
                 max_logo_w = max((len(line) for line in preview_lines), default=0)
                 pad_left = max(0, inner_w - max_logo_w) // 2
                 for pline in preview_lines:
                     row_text = ((" " * pad_left) + pline)[:inner_w].ljust(inner_w)
                     if show_borders:
-                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                     safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
                     if show_borders:
-                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                        safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                     y += 1
                 if show_borders:
-                    safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+                    safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle), attrs["border"])
                     y += 1
                 y += 1
 
@@ -1334,10 +1337,10 @@ def _custom_ascii_text_screen(
                 input_prefix = " > "
                 field_text = input_prefix + text
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 safe_addstr(stdscr, y, left + 1, field_text[:inner_w].ljust(inner_w), attrs["selected"])
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 2
 
                 if show_hints and y < max_y:
@@ -1389,6 +1392,7 @@ def _theme_schedule_screen(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
+    border_style: str = BORDER_STYLE,
 ) -> None:
     """
     Экран расписания тем по времени.
@@ -1520,6 +1524,7 @@ def _theme_schedule_screen(
             show_hints=show_hints,
             preview_theme_ids=preview_ids,
             searchable=True,
+            border_style=border_style,
         )
         if action == "ok":
             chosen = specs[idx]
@@ -1550,6 +1555,7 @@ def _theme_schedule_screen(
             pointer_style=pointer_style,
             show_hints=show_hints,
             theme_resolver=lambda: effective_theme_id(result),
+            border_style=border_style,
         )
         if action == "ok":
             _name, _desc, preset_sched = presets[idx]
@@ -1583,6 +1589,7 @@ def _theme_schedule_screen(
             subtitle=tr("sched_subtitle", assigned=assigned),
             list_title_base=tr("sched_list_title"),
             hints=tr("sched_hints"),
+            border_style=border_style,
         )
 
         if selected_idx < scroll_offset:
@@ -1776,6 +1783,14 @@ def _settings_main(
         )
         rows.append(
             {
+                "key": "border_style",
+                "label": tr("opt_border_style"),
+                "value": get_border_style_name(str(result.get("border_style", BORDER_STYLE))),
+                "enabled": True,
+            }
+        )
+        rows.append(
+            {
                 "key": "pointer_style",
                 "label": tr("opt_pointer_style"),
                 "value": pointer_sym,
@@ -1941,6 +1956,7 @@ def _settings_main(
         row_count = len(rows)
         selected_idx = max(0, min(selected_idx, row_count - 1)) if row_count else 0
         cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
+        cur_border_style = str(result.get("border_style", BORDER_STYLE))
         cur_pointer = str(result.get("pointer_style", POINTER_STYLE))
         cur_hints = bool(result.get("show_hints", SHOW_HINTS))
 
@@ -1956,6 +1972,7 @@ def _settings_main(
             searchable=True,
             search_mode=search_mode,
             search_query=query,
+            border_style=cur_border_style,
         )
 
         if selected_idx < scroll_offset:
@@ -2013,6 +2030,11 @@ def _settings_main(
                 idx = pointer_symbols.index(cur_sym) if cur_sym in pointer_symbols else 0
                 result["pointer_style"] = pointer_symbols[(idx + direction) % len(pointer_symbols)]
                 apply_and_save()
+            elif cur_key == "border_style":
+                cur_bs = str(result.get("border_style", BORDER_STYLE))
+                idx = BORDER_STYLE_IDS.index(cur_bs) if cur_bs in BORDER_STYLE_IDS else 0
+                result["border_style"] = BORDER_STYLE_IDS[(idx + direction) % len(BORDER_STYLE_IDS)]
+                apply_and_save()
             elif cur_key == "ascii_logo_style":
                 cur_st = str(result.get("ascii_logo_style", ASCII_LOGO_STYLE))
                 idx = ASCII_LOGO_STYLE_IDS.index(cur_st) if cur_st in ASCII_LOGO_STYLE_IDS else 0
@@ -2058,11 +2080,37 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if action == "ok":
                     new_lang = lang_codes[idx]
                     result["language"] = new_lang
                     set_language(new_lang)
+                    apply_and_save()
+                sync_live_theme(force=True)
+                stdscr.timeout(timeout_ms)
+                return
+            if cur_key == "border_style":
+                cur_bs = str(result.get("border_style", BORDER_STYLE))
+                init_idx = BORDER_STYLE_IDS.index(cur_bs) if cur_bs in BORDER_STYLE_IDS else 0
+                action, idx = _prompt_step(
+                    stdscr=stdscr,
+                    theme_id=resolve_live_theme(),
+                    step_label=tr("border_step_label"),
+                    title=tr("border_title"),
+                    subtitle=tr("border_subtitle"),
+                    items=[(name, desc) for _bid, name, desc in get_border_styles()],
+                    initial_idx=init_idx,
+                    can_go_back=True,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                    theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
+                    preview_border_styles=list(BORDER_STYLE_IDS),
+                )
+                if action == "ok":
+                    result["border_style"] = BORDER_STYLE_IDS[idx]
                     apply_and_save()
                 sync_live_theme(force=True)
                 stdscr.timeout(timeout_ms)
@@ -2083,6 +2131,7 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if action == "ok":
                     result["pointer_style"] = pointer_symbols[idx]
@@ -2100,6 +2149,7 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if chosen_style is not None:
                     result["ascii_logo_style"] = chosen_style
@@ -2115,6 +2165,7 @@ def _settings_main(
                     show_borders=cur_borders,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if new_text is not None:
                     result["ascii_custom_text"] = new_text
@@ -2134,6 +2185,7 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 result["hidden_sessions"] = updated
                 apply_and_save()
@@ -2149,6 +2201,7 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    border_style=cur_border_style,
                 )
                 sync_live_theme(force=True)
                 stdscr.timeout(timeout_ms)
@@ -2190,6 +2243,7 @@ def _settings_main(
                     show_hints=cur_hints,
                     preview_theme_ids=preview_ids,
                     searchable=True,
+                    border_style=cur_border_style,
                 )
                 if action == "ok":
                     result["theme"] = specs[idx]
@@ -2206,6 +2260,7 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    border_style=cur_border_style,
                 )
                 sync_live_theme(force=True)
                 stdscr.timeout(timeout_ms)
@@ -2226,6 +2281,7 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if action == "ok":
                     result["default_user"] = users[idx]
@@ -2240,6 +2296,7 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     theme_resolver=resolve_live_theme,
+                    border_style=cur_border_style,
                 )
                 if restart_needed:
                     # Служебный флаг: main.py перезапустит процесс после выхода

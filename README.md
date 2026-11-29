@@ -486,6 +486,7 @@ What `--uninstall` does:
 | `--password`, `--no-password` | Override password prompting for this invocation only |
 | `--logo STYLE`, `--no-logo` | Override ASCII logo style (`classic`, `block`, `cat`...) or hide it |
 | `--pointer=SYM` | Override selection pointer symbol (`>>`, `>`, `->`, ...) |
+| `--border-style STYLE` | Override menu border style (`classic`, `rounded`, `single`, `double`, `heavy`, `dashed`, `blocks`, `ascii_double`, `minimal_line`) |
 | `--no-borders`, `--no-hints`, `--no-status-bar`, `--no-greeting`, `--no-clear` | Disable borders, hints, status bar, greeting, or terminal clearing |
 | `--12h` / `--24h` | Override clock format for this run |
 | `--color`, `--no-color` | Force or disable ANSI colors (`--monochrome`) |

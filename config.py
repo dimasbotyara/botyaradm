@@ -166,6 +166,7 @@ ASCII_CUSTOM_TEXT = "BOTYARADM"        # Пользовательский тек
 SHOW_SESSION_TYPE = True               # Показывать теги [X11] / [Wayland] / [TTY]
 SHOW_STATUS_BAR   = True               # Показывать строку статуса (время, юзер, сессии)
 SHOW_BORDERS      = True               # Показывать обводку (рамки) у всех меню
+BORDER_STYLE      = "classic"          # Стиль рамок (classic, single, rounded, double, heavy, dashed, blocks, ascii_double, minimal_line)
 SHOW_GREETING     = True               # Показывать приветствие в главном меню
 SHOW_SECONDS      = True               # Показывать секунды в часах
 SHOW_HINTS        = True               # Показывать подсказки клавиш внизу
