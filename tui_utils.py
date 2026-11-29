@@ -146,12 +146,41 @@ def format_heading_pointer(pointer_style: str) -> str:
     return f" {symbol} "
 
 
-def format_clock(time_format: str = "24h", show_seconds: bool = True) -> str:
-    """Форматирует текущее время в 24-часовом или 12-часовом формате."""
-    now = datetime.now()
+def format_clock(
+    time_format: str = "24h",
+    show_seconds: bool = True,
+    now: datetime | None = None,
+) -> str:
+    """
+    Форматирует время в 24-часовом или 12-часовом формате.
+
+    AM/PM формируется вручную, а не через strftime("%p"): в русской локали
+    (ru_RU.UTF-8) glibc возвращает для %p пустую строку, из-за чего 12ч режим
+    выглядел неотличимым от 24ч. Ручной суффикс работает в любой локали.
+    """
+    now = now if now is not None else datetime.now()
     if time_format == "12h":
-        fmt = "%I:%M:%S %p" if show_seconds else "%I:%M %p"
-    else:
-        fmt = "%H:%M:%S" if show_seconds else "%H:%M"
-    return now.strftime(fmt)
+        hour12 = now.hour % 12 or 12
+        suffix = "AM" if now.hour < 12 else "PM"
+        base = f"{hour12:02d}:{now.minute:02d}"
+        if show_seconds:
+            base += f":{now.second:02d}"
+        return f"{base} {suffix}"
+    base = f"{now.hour:02d}:{now.minute:02d}"
+    if show_seconds:
+        base += f":{now.second:02d}"
+    return base
+
+
+def format_hour_label(hour: int, time_format: str = "24h") -> str:
+    """
+    Подпись целого часа для расписания тем.
+    24ч: «00:00» … «23:00»; 12ч: «12:00 AM», «01:00 AM» … «11:00 PM».
+    """
+    hour = int(hour) % 24
+    if time_format == "12h":
+        hour12 = hour % 12 or 12
+        suffix = "AM" if hour < 12 else "PM"
+        return f"{hour12:02d}:00 {suffix}"
+    return f"{hour:02d}:00"
 

@@ -26,6 +26,7 @@ from config import (
     USERNAME,
 )
 from ascii_art import ASCII_LOGO_STYLE_IDS
+from themes import is_valid_theme_spec
 
 
 def default_settings() -> dict[str, Any]:
@@ -36,6 +37,9 @@ def default_settings() -> dict[str, Any]:
         "default_user": USERNAME,
         "require_password": False,
         "theme": DEFAULT_THEME,
+        # ─── Расписание тем по времени ─────────────────
+        "theme_schedule_enabled": False,         # Включить переключение тем по часам
+        "theme_schedule": {},                    # {"0".."23": spec темы} (spec: id или random*)
         # ─── Отображение и интерфейс ───────────────────
         "time_format": TIME_FORMAT,              # "24h" | "12h"
         "show_seconds": SHOW_SECONDS,            # Показывать секунды в часах
@@ -66,6 +70,19 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
 
     if merged.get("time_format") not in ("24h", "12h"):
         merged["time_format"] = TIME_FORMAT
+
+    # Расписание тем: ключи — часы "0".."23", значения — корректные spec тем.
+    raw_schedule = merged.get("theme_schedule")
+    schedule: dict[str, str] = {}
+    if isinstance(raw_schedule, dict):
+        for key, spec in raw_schedule.items():
+            try:
+                hour = int(key)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= hour <= 23 and isinstance(spec, str) and is_valid_theme_spec(spec):
+                schedule[str(hour)] = spec
+    merged["theme_schedule"] = schedule
 
     pointer = merged.get("pointer_style")
     if not isinstance(pointer, str) or not pointer.strip() or len(pointer) > 4:
@@ -110,6 +127,7 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
         "show_last_marker",
         "show_hints",
         "clear_terminal",
+        "theme_schedule_enabled",
     ):
         merged[bool_key] = bool(merged[bool_key])
 
