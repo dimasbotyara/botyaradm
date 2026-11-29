@@ -9,6 +9,7 @@ from config import (
     ASCII_CUSTOM_TEXT,
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
+    BORDER_STYLE,
     BOTYARADM_DIR,
     DEFAULT_LANGUAGE,
     DEFAULT_THEME,
@@ -35,6 +36,7 @@ from themes import (
     is_valid_theme_spec,
     resolve_hidden_theme_ids,
 )
+from tui_utils import BORDER_STYLE_IDS
 
 
 def default_settings() -> dict[str, Any]:
@@ -54,6 +56,7 @@ def default_settings() -> dict[str, Any]:
         "time_format": TIME_FORMAT,              # "24h" | "12h"
         "show_seconds": SHOW_SECONDS,            # Показывать секунды в часах
         "show_borders": SHOW_BORDERS,            # Показывать обводку (рамки) у всех меню
+        "border_style": BORDER_STYLE,            # Стиль рамок меню (classic, rounded, double, ...)
         "pointer_style": POINTER_STYLE,          # Указатель выбранного пункта (>>, >, ->, ...)
         "show_ascii_logo": SHOW_ASCII_LOGO,      # Показывать ASCII-логотип
         "ascii_logo_style": ASCII_LOGO_STYLE,    # Стиль ASCII-логотипа
@@ -119,6 +122,10 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
     pointer = merged.get("pointer_style")
     if not isinstance(pointer, str) or not pointer.strip() or len(pointer) > 4:
         merged["pointer_style"] = POINTER_STYLE
+
+    b_style = merged.get("border_style")
+    if not isinstance(b_style, str) or b_style not in BORDER_STYLE_IDS:
+        merged["border_style"] = BORDER_STYLE
 
     logo_style = merged.get("ascii_logo_style")
     if not isinstance(logo_style, str) or logo_style not in ASCII_LOGO_STYLE_IDS:

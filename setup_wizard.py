@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from config import DEFAULT_LANGUAGE, POINTER_STYLE, SHOW_BORDERS, SHOW_HINTS
+from config import BORDER_STYLE, DEFAULT_LANGUAGE, POINTER_STYLE, SHOW_BORDERS, SHOW_HINTS
 from fuzzy_search import filter_indices
 from i18n import (
     LANGUAGE_OPTIONS,
@@ -41,8 +41,13 @@ from themes import (
 THEME_PREVIEW_DEBOUNCE_SEC = 0.15
 from tui_utils import (
     decode_escape_sequence,
+    format_box_bottom,
+    format_box_top,
     format_heading_pointer,
     format_pointer,
+    format_sep_line,
+    get_border_style,
+    get_border_style_name,
     safe_addstr,
     truncate,
 )
@@ -65,6 +70,9 @@ def _draw_wizard_box(
     searchable: bool = False,
     search_mode: bool = False,
     search_query: str = "",
+    border_style: str = BORDER_STYLE,
+    is_theme_step: bool | None = None,
+    preview_border_label: str | None = None,
 ) -> int:
     """Отрисовывает экран мастера настройки. Возвращает число видимых строк."""
     stdscr.erase()
@@ -75,12 +83,14 @@ def _draw_wizard_box(
         stdscr.refresh()
         return 1
 
+    bstyle = get_border_style(border_style)
     box_w = min(74, max_x - 2)
     inner_w = box_w - 2
     left = max(1, (max_x - box_w) // 2)
 
-    is_theme_step = preview_theme_id is not None
-    preview_h = 6 if (is_theme_step and max_y >= 22) else 0
+    theme_step_flag = (preview_theme_id is not None) if is_theme_step is None else is_theme_step
+    has_preview = (preview_theme_id is not None) or (preview_border_label is not None)
+    preview_h = 6 if (has_preview and max_y >= 22) else 0
     sub_h = 1 if subtitle else 0
     header_h = 4 if show_borders else 2  # шапка + заголовок шага
     footer_h = (2 if show_borders else 1) if show_hints else 0
@@ -109,14 +119,15 @@ def _draw_wizard_box(
     gap_banner = max(1, inner_w - len(banner_left) - len(banner_right))
     banner_mid = (banner_left + (" " * gap_banner) + banner_right)[:inner_w]
     if show_borders:
-        top_border = "+" + "=" * inner_w + "+"
+        top_border = format_box_top(box_w, bstyle, is_header=True)
+        bot_border = format_box_bottom(box_w, bstyle, is_header=True)
         safe_addstr(stdscr, y, left, top_border, attrs["border"])
         y += 1
-        safe_addstr(stdscr, y, left, "|", attrs["border"])
+        safe_addstr(stdscr, y, left, bstyle.hdr_v_left, attrs["border"])
         safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
-        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        safe_addstr(stdscr, y, left + box_w - 1, bstyle.hdr_v_right, attrs["border"])
         y += 1
-        safe_addstr(stdscr, y, left, top_border, attrs["border"])
+        safe_addstr(stdscr, y, left, bot_border, attrs["border"])
         y += 1
     else:
         safe_addstr(stdscr, y, left + 1, banner_mid, attrs["accent"])
@@ -161,26 +172,21 @@ def _draw_wizard_box(
 
     # ─── 3. Список вариантов ───────────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
+    list_title_text = (
+        tr("wiz_theme_title", cur=selected_idx + 1, total=len(items))
+        if theme_step_flag
+        else tr("wiz_options_title")
+    )
     if show_borders:
-        list_title = (
-            f"+-[ {tr('wiz_theme_title', cur=selected_idx + 1, total=len(items))} ]"
-            if is_theme_step
-            else f"+-[ {tr('wiz_options_title')} ]"
-        )
-        fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
         safe_addstr(
             stdscr,
             y,
             left,
-            (list_title + ("-" * fill_top) + top_scroll + "+")[:box_w],
+            format_box_top(box_w, bstyle, title=list_title_text, right_badge=top_scroll),
             attrs["border"],
         )
     else:
-        list_title = (
-            f"  {tr('wiz_theme_title', cur=selected_idx + 1, total=len(items))}"
-            if is_theme_step
-            else f"  {tr('wiz_options_title')}"
-        )
+        list_title = f"  {list_title_text}"
         gap_top = max(1, box_w - len(list_title) - len(top_scroll))
         safe_addstr(
             stdscr,
@@ -195,17 +201,17 @@ def _draw_wizard_box(
     if not items and searchable:
         empty_msg = tr("empty_search")
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         safe_addstr(stdscr, y, left + 1, truncate(empty_msg, inner_w).ljust(inner_w), attrs["dim"])
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
     for i in range(scroll_offset, end_idx):
         label, desc = items[i]
         is_sel = i == selected_idx
         pointer = format_pointer(pointer_style, is_sel)
-        key_tag = f"[{i + 1}] " if (not is_theme_step and i < 9) else (
-            "[0] " if (not is_theme_step and i == 9) else ""
+        key_tag = f"[{i + 1}] " if (not theme_step_flag and i < 9) else (
+            "[0] " if (not theme_step_flag and i == 9) else ""
         )
 
         right_desc = truncate(desc, max(10, inner_w // 2 - 2)) if desc else ""
@@ -217,7 +223,7 @@ def _draw_wizard_box(
         gap = max(1, inner_w - len(left_part) - len(right_desc) - 1)
 
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         if is_sel:
             row = (left_part + (" " * gap) + right_desc + " ")[:inner_w]
             if len(row) < inner_w:
@@ -242,18 +248,17 @@ def _draw_wizard_box(
                 )
             safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
 
     hidden_below = len(items) - end_idx
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
     if show_borders:
-        fill_bot = max(0, inner_w - len(bot_scroll))
         safe_addstr(
             stdscr,
             y,
             left,
-            ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w],
+            format_box_bottom(box_w, bstyle, right_badge=bot_scroll),
             attrs["border"],
         )
     elif bot_scroll:
@@ -266,19 +271,20 @@ def _draw_wizard_box(
         )
     y += 1
 
-    # ─── 4. Живой предпросмотр темы ────────────────────
-    if preview_h > 0 and preview_theme_id is not None:
-        theme = get_theme(preview_theme_id)
+    # ─── 4. Живой предпросмотр темы / рамок ────────────
+    if preview_h > 0 and (preview_theme_id is not None or preview_border_label is not None):
+        if preview_border_label is not None:
+            prev_label = tr("wiz_preview_title", name=preview_border_label)
+        else:
+            theme = get_theme(preview_theme_id or "botyaradm_classic")
+            prev_label = tr("wiz_preview_title", name=theme.name)
         y += 1
-        prev_label = tr("wiz_preview_title", name=theme.name)
         if show_borders:
-            prev_hdr = f"+-[ {prev_label} ]"
-            fill_p = max(0, box_w - len(prev_hdr) - 1)
             safe_addstr(
                 stdscr,
                 y,
                 left,
-                (prev_hdr + ("-" * fill_p) + "+")[:box_w],
+                format_box_top(box_w, bstyle, title=prev_label),
                 attrs["border"],
             )
         else:
@@ -299,10 +305,10 @@ def _draw_wizard_box(
         if len(row1) < inner_w:
             row1 += " " * (inner_w - len(row1))
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         safe_addstr(stdscr, y, left + 1, row1, attrs["selected"])
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
 
         # Строка 2 превью: обычный пункт + бейдж
@@ -310,7 +316,7 @@ def _draw_wizard_box(
         p_right2 = "[X11] "
         p_gap2 = max(1, inner_w - len(p_left2) - len(p_right2))
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         safe_addstr(stdscr, y, left + 1, p_left2, attrs["unselected"])
         safe_addstr(
             stdscr,
@@ -328,13 +334,13 @@ def _draw_wizard_box(
         )
         safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
 
         # Строка 3 превью: таймер
         p_timer = tr("wiz_preview_timer")
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
         safe_addstr(
             stdscr,
             y,
@@ -343,11 +349,11 @@ def _draw_wizard_box(
             attrs["countdown"],
         )
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
 
         if show_borders:
-            safe_addstr(stdscr, y, left, "+" + ("-" * inner_w) + "+", attrs["border"])
+            safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle), attrs["border"])
         y += 1
     else:
         y += 1
@@ -355,7 +361,7 @@ def _draw_wizard_box(
     # ─── 5. Подвал с подсказками ───────────────────────
     if show_hints:
         if show_borders and y < max_y - 1:
-            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
             y += 1
         if y < max_y:
             if search_mode:
@@ -365,7 +371,7 @@ def _draw_wizard_box(
             else:
                 back_hint = tr("wiz_hint_back") if can_go_back else ""
                 search_hint = tr("wiz_hint_search") if searchable else ""
-                if is_theme_step:
+                if theme_step_flag:
                     quick_hint = tr("wiz_hint_page")
                     quick_hint_short = "  [PgUp/PgDn]"
                 else:
@@ -398,6 +404,8 @@ def _prompt_step(
     preview_theme_ids: list[str] | None = None,
     searchable: bool = False,
     theme_resolver: Callable[[], str] | None = None,
+    border_style: str = BORDER_STYLE,
+    preview_border_styles: list[str] | None = None,
 ) -> tuple[str, int]:
     """
     Универсальный экран выбора в мастере.
@@ -476,6 +484,15 @@ def _prompt_step(
                 stdscr.timeout(idle_timeout_ms)
 
         preview_id = applied_theme if is_theme_step else None
+        active_border_style = border_style
+        border_preview_label: str | None = None
+        if (
+            preview_border_styles is not None
+            and cur_orig is not None
+            and 0 <= cur_orig < len(preview_border_styles)
+        ):
+            active_border_style = preview_border_styles[cur_orig]
+            border_preview_label = get_border_style_name(active_border_style)
 
         visible_items = _draw_wizard_box(
             stdscr=stdscr,
@@ -494,6 +511,9 @@ def _prompt_step(
             searchable=searchable,
             search_mode=search_mode,
             search_query=query,
+            border_style=active_border_style,
+            is_theme_step=is_theme_step,
+            preview_border_label=border_preview_label,
         )
 
         if selected_idx < scroll_offset:
@@ -667,6 +687,7 @@ def _wizard_main(
     while True:
         current_theme = effective_theme_id(result)
         cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
+        cur_border_style = str(result.get("border_style", BORDER_STYLE))
         cur_pointer = str(result.get("pointer_style", POINTER_STYLE))
         cur_hints = bool(result.get("show_hints", SHOW_HINTS))
         resolve_live_theme = lambda: effective_theme_id(result)
@@ -687,6 +708,7 @@ def _wizard_main(
                 pointer_style=cur_pointer,
                 show_hints=cur_hints,
                 theme_resolver=resolve_live_theme,
+                border_style=cur_border_style,
             )
             if action == "cancel":
                 return None
@@ -713,6 +735,7 @@ def _wizard_main(
                 pointer_style=cur_pointer,
                 show_hints=cur_hints,
                 theme_resolver=resolve_live_theme,
+                border_style=cur_border_style,
             )
             if action == "cancel":
                 return None
@@ -744,6 +767,7 @@ def _wizard_main(
                 pointer_style=cur_pointer,
                 show_hints=cur_hints,
                 theme_resolver=resolve_live_theme,
+                border_style=cur_border_style,
             )
             if action == "cancel":
                 return None
@@ -777,6 +801,7 @@ def _wizard_main(
                 pointer_style=cur_pointer,
                 show_hints=cur_hints,
                 theme_resolver=resolve_live_theme,
+                border_style=cur_border_style,
             )
             if action == "cancel":
                 return None
@@ -828,6 +853,7 @@ def _wizard_main(
                 show_hints=cur_hints,
                 preview_theme_ids=preview_ids,
                 searchable=True,
+                border_style=cur_border_style,
             )
             if action == "cancel":
                 return None

@@ -29,6 +29,7 @@ from config import (
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     AUTO_SELECT_TIMEOUT_OPTIONS,
+    BORDER_STYLE,
     DEFAULT_LANGUAGE,
     DEFAULT_THEME,
     POINTER_STYLE,
@@ -80,7 +81,16 @@ from themes import (
     theme_display_name,
     theme_spec_name,
 )
-from tui_utils import format_clock, format_hour_label
+from tui_utils import (
+    BORDER_STYLE_IDS,
+    format_box_bottom,
+    format_box_top,
+    format_clock,
+    format_hour_label,
+    get_border_style,
+    get_border_style_name,
+    get_border_styles,
+)
 from updater import is_git_repo, run_git_update
 
 _RESET = "\033[0m"
@@ -244,12 +254,24 @@ def _session_label(name: str, cmd: str) -> str:
     return get_tty_option_name() if cmd == TTY_OPTION_EXEC else name
 
 
-def _print_banner(pal: AnsiPalette, title: str, show_borders: bool = True) -> None:
+def _print_banner(
+    pal: AnsiPalette,
+    title: str,
+    show_borders: bool = True,
+    border_style: str = BORDER_STYLE,
+) -> None:
     if show_borders:
-        line = "─" * max(len(title) + 4, 44)
-        print(pal.paint("border", line))
-        print(pal.paint("accent", f"  {title}", bold=True))
-        print(pal.paint("border", line))
+        bstyle = get_border_style(border_style)
+        box_w = max(len(title) + 6, 48)
+        inner_w = box_w - 2
+        mid = f" {title}".ljust(inner_w)[:inner_w]
+        print(pal.paint("border", format_box_top(box_w, bstyle, is_header=True)))
+        print(
+            pal.paint("border", bstyle.hdr_v_left)
+            + pal.paint("accent", mid, bold=True)
+            + pal.paint("border", bstyle.hdr_v_right)
+        )
+        print(pal.paint("border", format_box_bottom(box_w, bstyle, is_header=True)))
     else:
         print(pal.paint("accent", f"=== {title} ===", bold=True))
 
@@ -607,6 +629,12 @@ def run_minimal_settings_menu(
                 "enabled": True,
             },
             {
+                "key": "border_style",
+                "label": tr("opt_border_style"),
+                "value": get_border_style_name(str(result.get("border_style", BORDER_STYLE))),
+                "enabled": True,
+            },
+            {
                 "key": "pointer_style",
                 "label": tr("opt_pointer_style"),
                 "value": str(result.get("pointer_style", POINTER_STYLE)),
@@ -725,6 +753,7 @@ def run_minimal_settings_menu(
         active_theme = effective_theme_id(result)
         pal = AnsiPalette(active_theme, enabled=use_color)
         show_borders = bool(result.get("show_borders", SHOW_BORDERS))
+        border_style = str(result.get("border_style", BORDER_STYLE))
         all_rows = _build_rows(pal)
 
         if query:
@@ -733,7 +762,7 @@ def run_minimal_settings_menu(
             view_indices = list(range(len(all_rows)))
 
         print()
-        _print_banner(pal, _msg("botyaradm // Минимальные настройки (-m -s)", "botyaradm // Minimal Settings (-m -s)"), show_borders=show_borders)
+        _print_banner(pal, _msg("botyaradm // Минимальные настройки (-m -s)", "botyaradm // Minimal Settings (-m -s)"), show_borders=show_borders, border_style=border_style)
         print(pal.paint("dim", f"  {_msg('Тема', 'Theme')}: {theme_display_name(result)}  |  {_msg('Файл', 'File')}: {SETTINGS_FILE}"))
         if query:
             print(pal.paint("countdown", f"  /{query} ({len(view_indices)}/{len(all_rows)})"))
@@ -856,6 +885,20 @@ def run_minimal_settings_menu(
             if picked is not None:
                 result["time_format"] = "24h" if picked == 0 else "12h"
                 save_settings(result)
+        elif key == "border_style":
+            bstyles = get_border_styles()
+            cur_bs = str(result.get("border_style", BORDER_STYLE))
+            init_idx = BORDER_STYLE_IDS.index(cur_bs) if cur_bs in BORDER_STYLE_IDS else 0
+            picked = _pick_from_numbered_list(
+                pal,
+                tr("border_title"),
+                [(name, desc) for _bid, name, desc in bstyles],
+                current_idx=init_idx,
+            )
+            if picked is not None:
+                result["border_style"] = BORDER_STYLE_IDS[picked]
+                save_settings(result)
+                print(pal.paint("success", f"  ✓ {bstyles[picked][1]}"))
         elif key == "pointer_style":
             styles = get_pointer_styles()
             syms = [s[0] for s in styles]
@@ -1105,6 +1148,7 @@ def run_minimal_session_loop(
                     break
 
         show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+        border_style = str(cfg.get("border_style", BORDER_STYLE))
         pointer = str(cfg.get("pointer_style", POINTER_STYLE))
         time_fmt = str(cfg.get("time_format", TIME_FORMAT))
         show_sec = bool(cfg.get("show_seconds", SHOW_SECONDS))
@@ -1115,7 +1159,7 @@ def run_minimal_session_loop(
         show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
 
         print()
-        _print_banner(pal, _msg("botyaradm // минимальный выбор DE/WM", "botyaradm // minimal DE/WM launcher"), show_borders=show_borders)
+        _print_banner(pal, _msg("botyaradm // минимальный выбор DE/WM", "botyaradm // minimal DE/WM launcher"), show_borders=show_borders, border_style=border_style)
 
         if show_status:
             now_str = format_clock(time_fmt, show_sec)

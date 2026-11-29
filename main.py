@@ -193,6 +193,7 @@ def main(argv: list[str] | None = None) -> None:
     cli.add_argument("--logo")
     cli.add_argument("--no-logo", action="store_true")
     cli.add_argument("--pointer")
+    cli.add_argument("--border-style", dest="border_style")
     cli.add_argument("--no-borders", action="store_true")
     cli.add_argument("--no-hints", action="store_true")
     cli.add_argument("--no-status-bar", action="store_true")
@@ -356,7 +357,7 @@ def main(argv: list[str] | None = None) -> None:
         from settings_menu import run_settings_menu
         from setup_wizard import run_setup_wizard
         from themes import effective_theme_id, reset_tty_palette
-        from tui_utils import clear_terminal
+        from tui_utils import BORDER_STYLE_IDS, clear_terminal
         from updater import restart_app
     except ImportError as e:
         import_error_text = f"[botyaradm] Ошибка импорта: {e}"
@@ -427,6 +428,17 @@ def main(argv: list[str] | None = None) -> None:
             print("botyaradm: --pointer must be 1..4 characters.", file=sys.stderr)
             raise SystemExit(2)
         runtime_overrides["pointer_style"] = ptr
+
+    if options.border_style is not None:
+        bs_low = options.border_style.strip().lower()
+        if bs_low not in BORDER_STYLE_IDS:
+            print(
+                f"botyaradm: unknown border style '{options.border_style}' (available: {', '.join(BORDER_STYLE_IDS)})",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        runtime_overrides["border_style"] = bs_low
+        runtime_overrides["show_borders"] = True
 
     if options.no_borders:
         runtime_overrides["show_borders"] = False

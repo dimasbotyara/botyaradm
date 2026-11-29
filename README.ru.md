@@ -485,6 +485,7 @@ python3 ~/.config/botyaradm/main.py --uninstall
 | `--password`, `--no-password` | Переопределить запрос пароля только для этого запуска |
 | `--logo STYLE`, `--no-logo` | Переопределить стиль ASCII-логотипа (`classic`, `block`, `cat`...) или скрыть его |
 | `--pointer=SYM` | Переопределить символ указателя (`>>`, `>`, `->`, ...) |
+| `--border-style STYLE` | Переопределить стиль рамок меню (`classic`, `rounded`, `single`, `double`, `heavy`, `dashed`, `blocks`, `ascii_double`, `minimal_line`) |
 | `--no-borders`, `--no-hints`, `--no-status-bar`, `--no-greeting`, `--no-clear` | Отключить рамки, подсказки, строку статуса, приветствие или очистку экрана |
 | `--12h` / `--24h` | Переопределить формат часов на этот запуск |
 | `--color`, `--no-color` | Принудительно включить или отключить ANSI-цвета (`--monochrome`) |

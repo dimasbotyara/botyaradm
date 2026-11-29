@@ -20,6 +20,7 @@ from config import (
     ASCII_CUSTOM_TEXT,
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
+    BORDER_STYLE,
     DEFAULT_THEME,
     LAST_MARKER,
     POINTER_STYLE,
@@ -49,10 +50,15 @@ from i18n import (
 from themes import effective_theme_id, init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
+    BorderStyle,
     decode_escape_sequence,
+    format_box_bottom,
+    format_box_top,
     format_clock,
     format_heading_pointer,
     format_pointer,
+    format_sep_line,
+    get_border_style,
     safe_addstr,
     truncate,
 )
@@ -111,13 +117,16 @@ def _draw_logo_or_bar(
     show_logo: bool,
     show_borders: bool = True,
     logo_lines: list[str] | None = None,
+    bstyle: BorderStyle | None = None,
 ) -> int:
     """Рисует ASCII-логотип или компактный заголовок. Возвращает новый y."""
+    bs = bstyle or get_border_style(BORDER_STYLE)
     inner_w = box_w - 2
     active_logo = logo_lines if logo_lines is not None else ASCII_LOGO
     if show_logo and active_logo:
         if show_borders:
-            border_top = "+" + "=" * inner_w + "+"
+            border_top = format_box_top(box_w, bs, is_header=True)
+            border_bot = format_box_bottom(box_w, bs, is_header=True)
             safe_addstr(stdscr, y, left, border_top, attrs["border"])
             y += 1
         max_logo_w = max((len(line) for line in active_logo), default=0)
@@ -125,25 +134,26 @@ def _draw_logo_or_bar(
         for logo_line in active_logo:
             row_text = ((" " * pad_left) + logo_line)[:inner_w].ljust(inner_w)
             if show_borders:
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left, bs.hdr_v_left, attrs["border"])
             safe_addstr(stdscr, y, left + 1, row_text, attrs["accent"])
             if show_borders:
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + box_w - 1, bs.hdr_v_right, attrs["border"])
             y += 1
         if show_borders:
-            safe_addstr(stdscr, y, left, border_top, attrs["border"])
+            safe_addstr(stdscr, y, left, border_bot, attrs["border"])
             return y + 1
         return y
 
     title = "[ botyaradm // TTY ]"
     if show_borders:
         side = max(1, (box_w - len(title) - 2) // 2)
+        h_ch = bs.hdr_h_top
         compact_bar = (
-            ("=" * side)
+            (h_ch * side)
             + " "
             + title
             + " "
-            + ("=" * max(1, box_w - side - len(title) - 2))
+            + (h_ch * max(1, box_w - side - len(title) - 2))
         )
         safe_addstr(stdscr, y, left, compact_bar[:box_w], attrs["accent"])
     else:
@@ -185,6 +195,7 @@ def _user_menu_main(
     if "language" in cfg:
         set_language(cfg.get("language"))
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    bstyle = get_border_style(str(cfg.get("border_style", BORDER_STYLE)))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
     logo_lines = get_ascii_logo(
@@ -243,7 +254,7 @@ def _user_menu_main(
             scroll_offset = max(0, min(scroll_offset, max_scroll))
 
             y = max(0, (max_y - (fixed_h + visible_items)) // 2)
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines, bstyle=bstyle)
             y += 1
 
             heading_ptr = format_heading_pointer(pointer_style)
@@ -259,13 +270,11 @@ def _user_menu_main(
 
             top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
             if show_borders:
-                hdr = f"+-[ {tr('user_menu_list_title')} ]"
-                fill_t = max(0, box_w - len(hdr) - len(top_scroll) - 1)
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    (hdr + ("-" * fill_t) + top_scroll + "+")[:box_w],
+                    format_box_top(box_w, bstyle, title=tr("user_menu_list_title"), right_badge=top_scroll),
                     attrs["border"],
                 )
             else:
@@ -292,7 +301,7 @@ def _user_menu_main(
                 gap = max(1, inner_w - len(left_part) - len(tag) - 1)
 
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 if is_sel:
                     row = (left_part + (" " * gap) + tag + " ")[:inner_w]
                     safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
@@ -314,18 +323,17 @@ def _user_menu_main(
                     )
                     safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
 
             hidden_below = len(users) - end_idx
             bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
             if show_borders:
-                fill_b = max(0, inner_w - len(bot_scroll))
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w],
+                    format_box_bottom(box_w, bstyle, right_badge=bot_scroll),
                     attrs["border"],
                 )
             elif bot_scroll:
@@ -340,7 +348,7 @@ def _user_menu_main(
 
             if show_hints:
                 if show_borders and y < max_y - 1:
-                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
                     y += 1
                 if y < max_y:
                     hints = tr("user_menu_hints")
@@ -426,6 +434,7 @@ def _password_prompt_main(
     if "language" in cfg:
         set_language(cfg.get("language"))
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    bstyle = get_border_style(str(cfg.get("border_style", BORDER_STYLE)))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
     logo_lines = get_ascii_logo(
@@ -476,7 +485,7 @@ def _password_prompt_main(
             total_h = logo_h + 9
             y = max(0, (max_y - total_h) // 2)
 
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines, bstyle=bstyle)
             y += 1
 
             heading_ptr = format_heading_pointer(pointer_style)
@@ -491,13 +500,11 @@ def _password_prompt_main(
             y += 2
 
             if show_borders:
-                hdr = f"+-[ {tr('pwd_box_title')} ]"
-                fill_t = max(0, box_w - len(hdr) - 1)
                 safe_addstr(
                     stdscr,
                     y,
                     left,
-                    (hdr + ("-" * fill_t) + "+")[:box_w],
+                    format_box_top(box_w, bstyle, title=tr("pwd_box_title")),
                     attrs["border"],
                 )
             else:
@@ -518,7 +525,7 @@ def _password_prompt_main(
                     masked = "..." + masked[3:]
 
             if show_borders:
-                safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
             safe_addstr(stdscr, y, left + 1, prompt_prefix, attrs["accent"])
             safe_addstr(
                 stdscr,
@@ -528,7 +535,7 @@ def _password_prompt_main(
                 attrs["greeting"],
             )
             if show_borders:
-                safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
             cursor_y = y
             cursor_x = min(left + box_w - 2, left + 1 + len(prompt_prefix) + len(masked))
             y += 1
@@ -538,7 +545,7 @@ def _password_prompt_main(
                     stdscr,
                     y,
                     left,
-                    "+" + ("-" * inner_w) + "+",
+                    format_box_bottom(box_w, bstyle),
                     attrs["border"],
                 )
             y += 1
@@ -563,7 +570,7 @@ def _password_prompt_main(
 
             if show_hints:
                 if show_borders and y < max_y - 1:
-                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
                     y += 1
                 if y < max_y:
                     safe_addstr(
@@ -674,6 +681,7 @@ def _draw_ui(
     """
     cfg = user_settings or {}
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    bstyle = get_border_style(str(cfg.get("border_style", BORDER_STYLE)))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     time_format = str(cfg.get("time_format", TIME_FORMAT))
     show_seconds = bool(cfg.get("show_seconds", SHOW_SECONDS))
@@ -744,7 +752,7 @@ def _draw_ui(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка / ASCII-логотип ───────────────────────
-    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
+    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines, bstyle=bstyle)
 
     # ─── 2. Строка статуса ─────────────────────────────
     if show_status:
@@ -784,10 +792,13 @@ def _draw_ui(
     # ─── 4. Блок меню выбора DE/WM ─────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
     if show_borders:
-        menu_title = f"+-[ {tr('menu_choose_de')} ]"
-        fill_top = max(0, box_w - len(menu_title) - len(top_scroll) - 1)
-        menu_top = (menu_title + ("-" * fill_top) + top_scroll + "+")[:box_w]
-        safe_addstr(stdscr, y, left, menu_top, attrs["border"])
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            format_box_top(box_w, bstyle, title=tr("menu_choose_de"), right_badge=top_scroll),
+            attrs["border"],
+        )
     else:
         menu_title = f"  {tr('menu_choose_de')}"
         gap_top = max(1, box_w - len(menu_title) - len(top_scroll))
@@ -827,7 +838,7 @@ def _draw_ui(
         gap = max(1, inner_w - len(left_part) - len(right_meta) - 1)
 
         if show_borders:
-            safe_addstr(stdscr, y, left, "|", attrs["border"])
+            safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
 
         if is_selected:
             full_row = (left_part + (" " * gap) + right_meta + " ")[:inner_w]
@@ -855,15 +866,13 @@ def _draw_ui(
             safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
 
         if show_borders:
-            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+            safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
         y += 1
 
     hidden_below = len(sessions) - end_idx
     bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
     if show_borders:
-        fill_bot = max(0, inner_w - len(bot_scroll))
-        menu_bottom = ("+" + ("-" * fill_bot) + bot_scroll + "+")[:box_w]
-        safe_addstr(stdscr, y, left, menu_bottom, attrs["border"])
+        safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle, right_badge=bot_scroll), attrs["border"])
     elif bot_scroll:
         safe_addstr(
             stdscr,
@@ -930,7 +939,7 @@ def _draw_ui(
     # ─── 6. Подвал с подсказками клавиш ────────────────
     if cfg_show_hints:
         if show_borders and footer_h >= 2 and y < max_y - 1:
-            safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+            safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
             y += 1
         if y < max_y:
             hints = tr("menu_hints_full")
@@ -1152,6 +1161,7 @@ def _power_menu_main(
         set_language(cfg.get("language"))
     power_options = _get_power_options()
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    bstyle = get_border_style(str(cfg.get("border_style", BORDER_STYLE)))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
     logo_lines = get_ascii_logo(
@@ -1203,7 +1213,7 @@ def _power_menu_main(
             total_h = logo_h + 6 + len(power_options) + extra_h + footer_h
             y = max(0, (max_y - total_h) // 2)
 
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines, bstyle=bstyle)
             y += 1
 
             heading_ptr = format_heading_pointer(pointer_style)
@@ -1218,9 +1228,7 @@ def _power_menu_main(
             y += 2
 
             if show_borders:
-                hdr = f"+-[ {tr('power_box_title')} ]"
-                fill_t = max(0, box_w - len(hdr) - 1)
-                safe_addstr(stdscr, y, left, (hdr + ("-" * fill_t) + "+")[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=tr("power_box_title")), attrs["border"])
             else:
                 safe_addstr(stdscr, y, left, f"  {tr('power_box_title')}", attrs["dim"])
             y += 1
@@ -1235,7 +1243,7 @@ def _power_menu_main(
                 gap = max(1, inner_w - len(left_part) - len(right_desc) - 1)
 
                 if show_borders:
-                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 if is_sel:
                     row = (left_part + (" " * gap) + right_desc + " ")[:inner_w]
                     safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
@@ -1245,11 +1253,11 @@ def _power_menu_main(
                     safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, right_desc, attrs["dim"])
                     safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
                 if show_borders:
-                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
                 y += 1
 
             if show_borders:
-                safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+                safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle), attrs["border"])
             y += 1
 
             if pending_confirm:
@@ -1265,7 +1273,7 @@ def _power_menu_main(
 
             if show_hints:
                 if show_borders and y < max_y - 1:
-                    safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
+                    safe_addstr(stdscr, y, left, format_sep_line(box_w, bstyle), attrs["dim"])
                     y += 1
                 if y < max_y:
                     hints = tr("power_hints")

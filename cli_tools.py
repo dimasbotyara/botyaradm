@@ -52,6 +52,7 @@ from themes import (
     resolve_theme_spec,
     theme_display_name,
 )
+from tui_utils import BORDER_STYLE_IDS
 from updater import is_git_repo, run_git_update
 
 
@@ -254,6 +255,14 @@ def apply_set_pairs(
                     "pointer_style must be 1..4 characters",
                 )
             settings_dict[key] = val
+        elif key == "border_style":
+            low = val.lower()
+            if low not in BORDER_STYLE_IDS:
+                return False, [], _msg(
+                    f"Неизвестный стиль рамок '{val}' (доступно: {', '.join(BORDER_STYLE_IDS)})",
+                    f"Unknown border_style '{val}' (available: {', '.join(BORDER_STYLE_IDS)})",
+                )
+            settings_dict[key] = low
         elif key == "ascii_logo_style":
             low = val.lower()
             if low not in ASCII_LOGO_STYLE_IDS:
