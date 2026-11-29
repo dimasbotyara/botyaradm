@@ -168,8 +168,22 @@ def main(argv: list[str] | None = None) -> None:
         from uninstaller import run_uninstaller
         sys.exit(run_uninstaller(args))
 
-    force_wizard = "--setup" in args or "--wizard" in args
-    no_autostart_flag = "--no-autostart" in args
+    force_wizard = "--setup" in args or "--wizard" in args or "-s" in args
+    no_autostart_flag = "--no-autostart" in args or "-n" in args
+    force_password = "--password" in args
+    skip_password = "--no-password" in args
+    if "--version" in args or "-V" in args:
+        print("botyaradm 1.0")
+        return
+    if "--check" in args:
+        try:
+            import curses
+            curses_available = True
+        except ImportError:
+            curses_available = False
+        tty_available = sys.stdin.isatty() and sys.stdout.isatty()
+        print(f"botyaradm: curses={'available' if curses_available else 'unavailable'}; terminal={'TTY' if tty_available else 'not a TTY'}")
+        return
 
     # ─── Защита: не запускаемся внутри графической сессии ───
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
@@ -331,9 +345,23 @@ def main(argv: list[str] | None = None) -> None:
             theme_id = effective_theme_id(user_settings)
             ask_user_always = bool(user_settings.get("ask_user_always", False))
             require_password = bool(user_settings.get("require_password", False))
+            if force_password:
+                require_password = True
+            if skip_password:
+                require_password = False
+            requested_user = next((a.split("=", 1)[1] for a in args if a.startswith("--user=")), None)
+            if "--user" in args:
+                user_index = args.index("--user")
+                if user_index + 1 < len(args):
+                    requested_user = args[user_index + 1]
 
             # Выбор пользователя
-            if len(users) == 1:
+            if requested_user:
+                if requested_user not in users:
+                    print(f"[botyaradm] Unknown user: {requested_user}", file=sys.stderr)
+                    return
+                selected_user = requested_user
+            elif len(users) == 1:
                 selected_user = users[0]
             elif ask_user_always:
                 chosen_user = show_user_menu(
@@ -435,13 +463,13 @@ def main(argv: list[str] | None = None) -> None:
                     user_settings=user_settings,
                 )
                 if not authenticated:
-                    if len(users) > 1 and ask_user_always:
-                        is_first_menu_show = False
-                        continue
                     clear_terminal()
                     if greetd_session is not None:
+                        # greetd owns the VT; cancellation must leave its greeter alive.
                         _hold_greeter(tr("greetd_auth_cancelled"))
                         continue
+                    # Outside greetd ESC means leave the application and return
+                    # control to the caller's TTY shell, not redraw the app menu.
                     return
 
             # ─── Шаг 5: Главное меню ([w] Настройки, [p] Питание) ───

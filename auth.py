@@ -120,10 +120,20 @@ def _verify_via_pam(username: str, password: str) -> bool | None:
     class PamConv(ctypes.Structure):
         _fields_ = [("conv", conv_func_type), ("appdata_ptr", ctypes.c_void_p)]
 
+    # ctypes assumes C int return values unless declared; PAM functions return
+    # pointers/status codes and pointer truncation can make authentication flaky.
+    libpam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(PamConv), ctypes.POINTER(ctypes.c_void_p)]
+    libpam.pam_start.restype = ctypes.c_int
+    libpam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_authenticate.restype = ctypes.c_int
+    libpam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_end.restype = ctypes.c_int
     libc.calloc.restype = ctypes.c_void_p
     libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
     libc.malloc.restype = ctypes.c_void_p
     libc.malloc.argtypes = [ctypes.c_size_t]
+    libc.free.argtypes = [ctypes.c_void_p]
+    libc.free.restype = None
 
     pw_bytes = password.encode("utf-8", errors="replace") + b"\x00"
 
@@ -215,7 +225,14 @@ def _verify_via_su(username: str, password: str) -> bool:
                     if not chunk:
                         break
                     buf += chunk
-                    if not sent and b"password" in buf.lower():
+                    # `su` prompt is localized on real consoles. Match common
+                    # translations (and prompt-like text) instead of English only.
+                    lowered = buf.lower()
+                    prompt_seen = any(token in lowered for token in (
+                        b"password", b"passphrase", "пароль".encode(), b"mot de passe",
+                        b"kennwort", b"clave", b"senha", b"wachtwoord",
+                    ))
+                    if not sent and prompt_seen:
                         os.write(master, password.encode("utf-8") + b"\n")
                         sent = True
                 except OSError:
