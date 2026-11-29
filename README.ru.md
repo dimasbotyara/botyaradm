@@ -203,7 +203,7 @@ chmod +x greetd-install.sh
 Если вы предпочитаете настраивать всё вручную:
 
 1. **Установите пакет `greetd`** под ваш дистрибутив (см. таблицу выше) и отключите старый DM (`sddm`/`gdm`/`lightdm`).
-2. **Склонируйте `botyaradm` в `/opt/botyaradm`** и создайте директорию состояния `/var/lib/botyaradm`:
+2. **Склонируйте `botyaradm` в `/opt/botyaradm`** и создайте единую директорию конфигов `/var/lib/botyaradm`:
    ```bash
    sudo git clone https://github.com/dimasbotyara/botyaradm.git /opt/botyaradm
    sudo chmod +x /opt/botyaradm/fallback.sh /opt/botyaradm/greetd-install.sh
@@ -211,6 +211,7 @@ chmod +x greetd-install.sh
    # На Debian/Ubuntu замените greeter на _greetd:
    sudo mkdir -p /var/lib/botyaradm
    sudo chown -R greeter:greeter /var/lib/botyaradm
+   sudo chmod 0777 /var/lib/botyaradm
    ```
 3. **Отредактируйте `/etc/greetd/config.toml`** (предварительно можно сохранить копию `sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.bak.botyaradm`):
    ```toml
@@ -460,7 +461,7 @@ botyaradm умеет автоматически менять тему оформ
 
 Основные параметры в [`config.py`](config.py):
 
-- `BOTYARADM_DIR` — автоматически выбирает `/var/lib/botyaradm` в режиме `greetd` или `~/.config/botyaradm` в пользовательском режиме (также можно переопределить через переменную `BOTYARADM_CONFIG_DIR`).
+- `BOTYARADM_DIR` — автоматически использует единую папку `/var/lib/botyaradm` (если она создана — общая и для `greetd`, и для команды `botyaradm` из TTY), либо `~/.config/botyaradm` при локальной пользовательской установке (также можно переопределить через переменную `BOTYARADM_CONFIG_DIR`).
 - `USERNAME` — запасное имя пользователя до прохождения мастера настройки.
 - `AUTO_SELECT_TIMEOUT` — задержка в секундах перед автозапуском последней сессии (`0` отключает автозапуск).
 - `SHOW_ASCII_LOGO` — показывать или скрывать ASCII-логотип в шапке.

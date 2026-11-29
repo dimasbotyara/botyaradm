@@ -24,6 +24,7 @@ from config import (
     SHOW_STATUS_BAR,
     TIME_FORMAT,
     USERNAME,
+    atomic_write_text,
 )
 from ascii_art import ASCII_CUSTOM_MAX_LEN, ASCII_LOGO_STYLE_IDS
 from i18n import SUPPORTED_LANGUAGES
@@ -198,15 +199,8 @@ def is_setup_completed() -> bool:
 
 def save_settings(data: dict[str, Any]) -> None:
     """Атомарно сохраняет настройки в settings.json."""
-    BOTYARADM_DIR.mkdir(parents=True, exist_ok=True)
     payload = _normalize_settings(data)
-
-    tmp_path = SETTINGS_FILE.with_suffix(".tmp")
-    try:
-        tmp_path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        tmp_path.replace(SETTINGS_FILE)
-    except OSError:
-        pass
+    atomic_write_text(
+        SETTINGS_FILE,
+        json.dumps(payload, indent=2, ensure_ascii=False),
+    )

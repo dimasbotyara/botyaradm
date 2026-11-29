@@ -401,7 +401,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_installed": "Обновление установлено ({summary}). botyaradm перезапустится автоматически для применения.",
 
         # greetd
-        "greetd_no_socket": "[botyaradm] Переменная GREETD_SOCK не задана (или сокет недоступен). Флаг --greetd предназначен для запуска через демон greetd.",
+        "greetd_no_socket": "[botyaradm] Переменная GREETD_SOCK не задана (или сокет недоступен). Флаг --greetd запускается только самим демоном greetd; для ручного запуска из TTY запускай просто: botyaradm",
         "greetd_auth_failed": "[botyaradm] Не удалось создать сессию greetd для {user}: {err}",
         "greetd_no_startx": "Не установлен startx (пакет xorg-xinit) — он необходим для запуска X11-сессий.",
         "greetd_start_failed": "Не удалось запустить сессию через greetd.",
@@ -705,7 +705,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_installed": "Update installed ({summary}). botyaradm will restart automatically to apply it.",
 
         # greetd
-        "greetd_no_socket": "[botyaradm] GREETD_SOCK is not set (or socket does not exist). --greetd is meant to be launched by the greetd daemon.",
+        "greetd_no_socket": "[botyaradm] GREETD_SOCK is not set (or socket does not exist). --greetd is only used by the greetd daemon itself; to launch manually from a TTY, simply run: botyaradm",
         "greetd_auth_failed": "[botyaradm] Failed to create greetd session for {user}: {err}",
         "greetd_no_startx": "startx (xorg-xinit) is not installed — required to start X11 sessions.",
         "greetd_start_failed": "Failed to start session via greetd.",

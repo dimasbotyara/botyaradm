@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from config import BOTYARADM_DIR, HISTORY_FILE
+from config import BOTYARADM_DIR, HISTORY_FILE, atomic_write_text
 
 
 def _ensure_dir() -> None:
@@ -38,21 +38,10 @@ def _load_raw() -> dict[str, Any]:
 
 def _save_raw(data: dict[str, Any]) -> None:
     """Сохраняет данные в history.json атомарно."""
-    _ensure_dir()
-
-    # Пишем во временный файл, потом переименовываем —
-    # это защищает от потери данных при сбое питания / крэше.
-    tmp_path = HISTORY_FILE.with_suffix(".tmp")
-    try:
-        tmp_path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        tmp_path.replace(HISTORY_FILE)  # Атомарная замена на Linux
-    except OSError:
-        # Если не удалось сохранить — не критично,
-        # просто сортировка не обновится
-        pass
+    atomic_write_text(
+        HISTORY_FILE,
+        json.dumps(data, indent=2, ensure_ascii=False),
+    )
 
 
 def record_launch(exec_cmd: str, display_name: str) -> None:

@@ -21,7 +21,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from config import BOOT_MARKER_FILE, TTY_OPTION_EXEC
+from config import BOOT_MARKER_FILE, TTY_OPTION_EXEC, atomic_write_text
 from detector import get_session_type
 
 _BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
@@ -89,12 +89,8 @@ def mark_session_launched_this_boot() -> None:
     """
     current_boot = get_current_boot_id()
     for path in _boot_marker_candidates():
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(current_boot + "\n", encoding="utf-8")
+        if atomic_write_text(path, current_boot + "\n"):
             return
-        except OSError:
-            continue
 
 
 # ─── Клиент IPC протокола greetd ────────────────────────────────────────────

@@ -203,7 +203,7 @@ Once finished, simply reboot (`reboot`)! ✨
 If you prefer configuring everything by hand:
 
 1. **Install `greetd`** for your distro (see table above) and disable your previous DM (`sddm`/`gdm`/`lightdm`).
-2. **Clone `botyaradm` into `/opt/botyaradm`** and create `/var/lib/botyaradm` for persistent settings & history:
+2. **Clone `botyaradm` into `/opt/botyaradm`** and create the unified config directory `/var/lib/botyaradm`:
    ```bash
    sudo git clone https://github.com/dimasbotyara/botyaradm.git /opt/botyaradm
    sudo chmod +x /opt/botyaradm/fallback.sh /opt/botyaradm/greetd-install.sh
@@ -211,6 +211,7 @@ If you prefer configuring everything by hand:
    # On Debian/Ubuntu replace greeter with _greetd:
    sudo mkdir -p /var/lib/botyaradm
    sudo chown -R greeter:greeter /var/lib/botyaradm
+   sudo chmod 0777 /var/lib/botyaradm
    ```
 3. **Edit `/etc/greetd/config.toml`** (optionally back up first with `sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.bak.botyaradm`):
    ```toml
@@ -460,7 +461,7 @@ Search is powered by the vendored [**botyaramatch**](https://github.com/dimasbot
 
 Key options in [`config.py`](config.py):
 
-- `BOTYARADM_DIR` — automatically resolves `/var/lib/botyaradm` in `greetd` mode or `~/.config/botyaradm` in user mode (can also be overridden via `BOTYARADM_CONFIG_DIR`).
+- `BOTYARADM_DIR` — automatically uses the unified `/var/lib/botyaradm` directory when present (shared by both `greetd` and manual `botyaradm` launches from TTY), or `~/.config/botyaradm` for user-local installs (can also be overridden via `BOTYARADM_CONFIG_DIR`).
 - `USERNAME` — fallback name used before Setup Wizard selects a system user.
 - `AUTO_SELECT_TIMEOUT` — seconds before auto-launching the last used session (`0` disables auto-launch).
 - `SHOW_ASCII_LOGO` — toggle the ASCII header banner in the TUI.
