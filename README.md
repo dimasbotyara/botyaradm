@@ -60,6 +60,7 @@ botyaradm/
 ├── main.py              # 🚪 Entry point, CLI flags, auth & launch orchestration
 ├── greetd_ipc.py        # 🤝 greetd IPC protocol ($GREETD_SOCK) & logout boot detector
 ├── greetd-install.sh    # 🛠️ Automated installer & configurator for greetd + botyaradm
+├── greetd-restart.conf  # 🛟 systemd drop-in: login screen restarts without a limit
 ├── uninstaller.py       # 🗑️ App uninstaller (--uninstall) & Display Manager restorer
 ├── menu.py              # 🖥️ Interactive curses TUI (sessions, user picker, password)
 ├── setup_wizard.py      # 🧙 First-run setup wizard with live theme preview
@@ -347,6 +348,74 @@ You can always launch `botyaradm` manually whenever you're in a TTY:
 ```bash
 python3 ~/.config/botyaradm/main.py
 ```
+
+---
+
+## 🚪 Logging out of a DE drops me to a bare `tty` — how to fix
+
+Symptom: you click **"Logout"** in XFCE/KDE/GNOME, Xorg logs
+`Server terminated successfully (0)`, and instead of the `botyaradm` login
+screen you land on a plain text console with a `login:` prompt.
+
+The logout itself is fine (exit code `0`). What breaks is the next step:
+`greetd` must start the command from `[default_session]`
+(`botyaradm --greetd`) again. If that command exits before creating a
+session, `greetd` logs
+
+```text
+greetd: error: check_children: greeter exited without creating a session
+```
+
+and exits with an error. `systemd` then takes over: `Restart=always` starts
+`greetd` again, but after **5 crashes within 10 seconds** the unit enters
+`failed (start-limit-hit)` and is never restarted — the VT stays in text
+mode and is claimed by a regular `getty`. That is what feels like "logout
+kicked me to a tty".
+
+### What botyaradm now does about it
+
+1. **The login screen no longer dies.** In `greetd` mode every failure
+   (missing `startx`, no permissions on `/var/lib/botyaradm`, Ctrl+C,
+   cancelled setup wizard) prints the reason and **re-executes the greeter
+   process itself** via `execv` — the PID and the `$GREETD_SOCK` socket are
+   preserved, so `greetd` still sees the same greeter and its restart limit
+   is never spent.
+2. **A `greetd.service` drop-in without limits.**
+   `greetd-install.sh` installs [`greetd-restart.conf`](greetd-restart.conf)
+   as `/etc/systemd/system/greetd.service.d/restart.conf`:
+   `StartLimitIntervalSec=0`, `Restart=always`, `RestartSec=2`. The login
+   screen now comes back as many times as needed, not five.
+3. **`getty` cannot claim the chosen VT.** The installer also writes
+   `greetd.service.d/vt.conf` with `Conflicts=getty@ttyN.service` for the
+   configured `vt = N` (the stock unit only conflicts with `getty@tty1`).
+4. **You can see the greeter coming back.** After logging out of a DE the
+   tty/journal shows
+   `[botyaradm] Returned from session (tty1, boot 1a2b3c4d) — starting the login screen…`.
+5. **The emergency `fallback.sh`** starts `startx` with `-- vtN -keeptty`,
+   so Xorg does not drift to another VT and lose its controlling tty.
+
+### If you are already stuck on a `tty`
+
+```bash
+# 1. Why the greeter did not start
+journalctl -b -u greetd.service -n 50 --no-pager
+
+# 2. "start-limit-hit" → reset the limit and restart
+sudo systemctl reset-failed greetd
+sudo systemctl restart greetd
+
+# 3. Install the drop-ins from this repo (fixes the cause, not the symptom)
+sudo /opt/botyaradm/greetd-install.sh
+```
+
+Common journal entries:
+
+| Journal entry | What to do |
+| --- | --- |
+| `Failed to execute /opt/botyaradm/main.py` / `Permission denied` | `sudo chmod -R a+rX /opt/botyaradm` |
+| `Import error: No module named 'curses'` | reinstall Python with the `curses` module |
+| `x11_missing_startx` / `startx: command not found` | install `xorg-xinit` (`xinit`), see "Requirements" |
+| `greeter exited without creating a session` + `start-limit-hit` | reinstall the drop-ins: `sudo /opt/botyaradm/greetd-install.sh` |
 
 ---
 

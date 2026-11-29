@@ -443,6 +443,7 @@ chmod 755 "$INSTALL_DIR"
 [ -f "$INSTALL_DIR/fallback.sh" ] && chmod 755 "$INSTALL_DIR/fallback.sh"
 [ -f "$INSTALL_DIR/xsession-wrapper.sh" ] && chmod 755 "$INSTALL_DIR/xsession-wrapper.sh"
 [ -f "$INSTALL_DIR/greetd-install.sh" ] && chmod 755 "$INSTALL_DIR/greetd-install.sh"
+[ -f "$INSTALL_DIR/greetd-restart.conf" ] && chmod 644 "$INSTALL_DIR/greetd-restart.conf"
 ok "$(msg "Файлы botyaradm готовы в $INSTALL_DIR" "botyaradm installed in $INSTALL_DIR")"
 
 # Создаём удобную CLI-команду /usr/local/bin/botyaradm
@@ -540,6 +541,38 @@ user = "${GREETD_USER}"
 EOF
 chmod 644 "$GREETD_CONFIG"
 ok "$(msg "Записан конфиг $GREETD_CONFIG" "Wrote $GREETD_CONFIG")"
+
+# ─── Шаг 6.1: Экран входа не «сдаётся» после 5 падений (systemd) ─────────────
+# greetd запускает `botyaradm --greetd` из [default_session] как обычный
+# процесс. Если гриттер завершится раньше, чем создаст сессию, greetd пишет
+# "greeter exited without creating a session" и выходит, а systemd после
+# 5 быстрых падений ставит юнит в failed (start-limit-hit) — VT забирает
+# обычный getty, и вы оказываетесь в голом tty. Drop-in снимает лимит,
+# чтобы экран входа возвращался всегда.
+if [ "$INIT_SYS" = "systemd" ]; then
+    GREETD_DROPIN_DIR="/etc/systemd/system/greetd.service.d"
+    mkdir -p "$GREETD_DROPIN_DIR"
+
+    if [ -f "$INSTALL_DIR/greetd-restart.conf" ]; then
+        cp -f "$INSTALL_DIR/greetd-restart.conf" "$GREETD_DROPIN_DIR/restart.conf"
+        chmod 644 "$GREETD_DROPIN_DIR/restart.conf"
+        ok "$(msg "Добавлен drop-in greetd.service.d/restart.conf (экран входа перезапускается без лимита)" \
+                  "Installed greetd.service.d/restart.conf (login screen restarts without a limit)")"
+    fi
+
+    # greetd занимает VT из `vt = N`, поэтому с ним должен конфликтовать именно
+    # getty@ttyN. Штатный unit конфликтует только с getty@tty1 — при --vt 2
+    # на этом VT параллельно висел бы agetty, и «выход из DE» мог показать tty.
+    cat > "$GREETD_DROPIN_DIR/vt.conf" <<EOF
+# Сгенерировано botyaradm (greetd-install.sh)
+# Экран входа работает на tty${VT_NUM}: не даём getty занять этот VT.
+[Unit]
+Conflicts=getty@tty${VT_NUM}.service
+EOF
+    chmod 644 "$GREETD_DROPIN_DIR/vt.conf"
+    ok "$(msg "getty на tty${VT_NUM} не будет конфликтовать с экраном входа" \
+              "getty on tty${VT_NUM} will not conflict with the login screen")"
+fi
 
 # ─── Шаг 7: Правило Polkit для кнопок питания [p] на экране входа ────────────
 if [ -d /etc/polkit-1/rules.d ] || command -v pkaction >/dev/null 2>&1; then

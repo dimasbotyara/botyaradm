@@ -18,6 +18,134 @@ import sys
 import traceback
 
 
+def _session_return_details() -> str:
+    """Собирает короткий маркер вида «tty1, boot 1a2b3c4d» для journal."""
+    details: list[str] = []
+    vt = os.environ.get("XDG_VTNR", "").strip()
+    if vt:
+        details.append(f"tty{vt}")
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as fh:
+            boot_id = fh.read().strip().split("-")[0]
+        if boot_id:
+            details.append(f"boot {boot_id}")
+    except (OSError, ValueError):
+        pass
+    return ", ".join(details)
+
+
+def _log_return_from_session() -> None:
+    """
+    Пишет в tty/journal строку о том, что экран входа поднялся заново.
+
+    Это первая строка на tty после нажатия «Выход» в XFCE/KDE/GNOME. Когда
+    в tty вместо меню остаётся «голый» login-prompt, такие строки (или их
+    отсутствие) сразу отделяют «сломанный выход из DE» от «гриттер не
+    перезапустился» — см. journalctl -b -u greetd.service.
+    """
+    try:
+        from i18n import tr
+
+        details = _session_return_details()
+        print(tr("greetd_returned_from_session", details=details or "tty"), flush=True)
+    except Exception:
+        pass
+
+
+def _explain_greetd_restart_failure() -> None:
+    """
+    Подсказка в stderr: почему после «Выхода» из DE можно оказаться в tty.
+
+    greetd запускает команду из [default_session] под пользователем greeter
+    через PAM. Если она падает (права на /opt/botyaradm или
+    /var/lib/botyaradm, сломанный Python/curses, нет startx и т.п.), greetd
+    завершается с ошибкой, а systemd после 5 быстрых падений оставляет юнит
+    в failed (`start-limit-hit`) — VT отдаётся обычному getty.
+    """
+    try:
+        from i18n import tr
+
+        print(tr("greetd_restart_help"), file=sys.stderr)
+    except Exception:
+        pass
+
+
+def _restart_greeter_process() -> None:
+    """
+    Перезапускает сам процесс гриттера через execv (не завершая его).
+
+    Для режима greetd это важно: как только процесс гриттера заканчивается,
+    greetd считает, что сессию так и не создали, пишет
+    "greeter exited without creating a session" и сам выходит. systemd поднимает
+    его снова, но после 5 быстрых падений сдаётся (start-limit-hit) и отдаёт
+    VT обычному getty — человек видит голый login-prompt вместо меню.
+
+    execv сохраняет PID и открытый сокет greetd ($GREETD_SOCK): для демона это
+    всё тот же гриттер, поэтому лимит перезапусков не расходуется вовсе.
+    """
+    try:
+        script = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    except (IndexError, OSError):
+        script = ""
+
+    if not script or not os.path.isfile(script):
+        return
+
+    argv = [sys.executable, script, *sys.argv[1:]]
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    try:
+        os.execv(sys.executable, argv)
+    except OSError:
+        return
+
+
+def _hold_greeter(label: str) -> None:
+    """
+    Не даёт процессу гриттера завершиться в режиме greetd.
+
+    Показывает причину, ждёт нажатия клавиши и перезапускает сам процесс
+    (см. _restart_greeter_process), чтобы greetd не пришлось перезапускать
+    упавший гриттер и тратить лимит systemd. Возврат из функции означает
+    «перезапуститься не удалось» — тогда вызывающий код завершает работу.
+    """
+    try:
+        from i18n import tr
+    except Exception:
+        return
+
+    try:
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            return
+        print(f"\n{label}")
+        print(tr("greetd_hold_press_key"), end="", flush=True)
+        try:
+            tty_file = open("/dev/tty", "rb", buffering=0)
+        except OSError:
+            tty_file = None
+        try:
+            if tty_file is not None:
+                tty_file.read(1)
+            else:
+                sys.stdin.read(1)
+        except (OSError, KeyboardInterrupt):
+            pass
+        finally:
+            if tty_file is not None:
+                try:
+                    tty_file.close()
+                except OSError:
+                    pass
+        print(flush=True)
+    except Exception:
+        return
+
+    _restart_greeter_process()
+
+
 def main(argv: list[str] | None = None) -> None:
     """Главная функция botyaradm."""
     args = argv if argv is not None else sys.argv[1:]
@@ -88,15 +216,21 @@ def main(argv: list[str] | None = None) -> None:
         from tui_utils import clear_terminal
         from updater import restart_app
     except ImportError as e:
-        print(f"[botyaradm] Ошибка импорта: {e}", file=sys.stderr)
+        import_error_text = f"[botyaradm] Ошибка импорта: {e}"
+        print(import_error_text, file=sys.stderr)
         print(
             "[botyaradm] Проверь целостность файлов botyaradm и поддержку curses в Python.",
             file=sys.stderr,
         )
-        print(
-            "[botyaradm] Возвращаю управление в TTY.",
-            file=sys.stderr,
-        )
+        # is_greetd_mode() мог не импортироваться — проверяем флаг напрямую.
+        if "--greetd" in args or os.environ.get("GREETD_SOCK", "").strip():
+            _explain_greetd_restart_failure()
+            _hold_greeter(import_error_text)
+        else:
+            print(
+                "[botyaradm] Возвращаю управление в TTY.",
+                file=sys.stderr,
+            )
         return
 
     user_settings = load_settings()
@@ -113,6 +247,10 @@ def main(argv: list[str] | None = None) -> None:
 
     # ─── Очистка экрана перед запуском (всегда включена) ───
     clear_terminal()
+    if returned_from_session and greetd_mode:
+        # Возврат после «Выхода» из DE: строка в tty/journal подтверждает,
+        # что гриттер действительно перезапустился.
+        _log_return_from_session()
 
     greetd_session: GreetdAuthSession | None = GreetdAuthSession() if greetd_mode else None
 
@@ -122,20 +260,28 @@ def main(argv: list[str] | None = None) -> None:
         # ─── Шаг 1: Setup Wizard при первом запуске или --setup ───
         if force_wizard or not is_setup_completed():
             configured = run_setup_wizard(users, user_settings)
+            if configured is None and greetd_session is not None:
+                # Мастер отменён на экране входа: не выходим (иначе greetd
+                # падает), а перезапускаем сам гриттер на чистый экран.
+                clear_terminal()
+                _hold_greeter(tr("greetd_wizard_cancelled"))
+                return
             if configured is None:
-                if greetd_session is None:
-                    clear_terminal()
-                    return
-            else:
-                user_settings = configured
-                set_language(user_settings.get("language"))
+                clear_terminal()
+                return
+            user_settings = configured
+            set_language(user_settings.get("language"))
 
         # ─── Шаг 2: Обнаружение DE/WM ───
         all_sessions = detect_sessions()
         if not all_sessions:
             clear_terminal()
             print(tr("cli_no_sessions"), file=sys.stderr)
-            print(tr("cli_return_tty"), file=sys.stderr)
+            if greetd_session is None:
+                print(tr("cli_return_tty"), file=sys.stderr)
+                return
+            # В режиме greetd выходить нельзя — держим экран входа живым.
+            _hold_greeter(tr("cli_no_sessions"))
             return
 
         tty_entry = None
@@ -213,22 +359,20 @@ def main(argv: list[str] | None = None) -> None:
                     auth_state = greetd_session.begin(selected_user)
                 except GreetdError as exc:
                     clear_terminal()
-                    print(
-                        tr("greetd_auth_failed", user=selected_user, err=exc.description),
-                        file=sys.stderr,
+                    _hold_greeter(
+                        tr("greetd_auth_failed", user=selected_user, err=exc.description)
                     )
                     return
 
                 if auth_state == "error":
                     clear_terminal()
-                    print(
-                        tr(
-                            "greetd_auth_failed",
-                            user=selected_user,
-                            err=greetd_session.error_text,
-                        ),
-                        file=sys.stderr,
+                    err_text = tr(
+                        "greetd_auth_failed",
+                        user=selected_user,
+                        err=greetd_session.error_text,
                     )
+                    print(err_text, file=sys.stderr)
+                    _hold_greeter(err_text)
                     return
 
                 # Если PAM в greetd беспарольный (ready сразу), но в настройках
@@ -295,6 +439,9 @@ def main(argv: list[str] | None = None) -> None:
                         is_first_menu_show = False
                         continue
                     clear_terminal()
+                    if greetd_session is not None:
+                        _hold_greeter(tr("greetd_auth_cancelled"))
+                        continue
                     return
 
             # ─── Шаг 5: Главное меню ([w] Настройки, [p] Питание) ───
@@ -346,6 +493,9 @@ def main(argv: list[str] | None = None) -> None:
                         clear_terminal()
                         if not restart_app():
                             print(tr("cli_restart_failed"), file=sys.stderr)
+                            if greetd_session is not None:
+                                _hold_greeter(tr("cli_restart_failed"))
+                                continue
                         return
 
                     theme_id = effective_theme_id(user_settings)
@@ -407,13 +557,22 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         reset_tty_palette()
         clear_terminal()
+        if greetd_session is not None:
+            # Ctrl+C на экране входа не должен «выключать» гриттер:
+            # иначе greetd падает и VT отдаётся getty.
+            _explain_greetd_restart_failure()
+            _hold_greeter(tr("greetd_interrupted"))
         return
     except Exception as e:
         reset_tty_palette()
         clear_terminal()
         print(tr("cli_error", err=e), file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
-        print(tr("cli_return_tty"), file=sys.stderr)
+        if greetd_session is None:
+            print(tr("cli_return_tty"), file=sys.stderr)
+        else:
+            _explain_greetd_restart_failure()
+            _hold_greeter(tr("cli_error", err=e))
         return
     finally:
         if greetd_session is not None:

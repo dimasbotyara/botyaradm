@@ -82,6 +82,7 @@ class DetectedInstallation:
     greetd_backup: Path | None = None
     greetd_service_enabled: bool = False
     polkit_rule: Path | None = None
+    greetd_dropins: list[Path] = field(default_factory=list)
     systemd_service: Path | None = None
     getty_autologin_files: list[Path] = field(default_factory=list)
     shell_configs: list[Path] = field(default_factory=list)
@@ -144,6 +145,7 @@ _MSG: dict[str, dict[str, str]] = {
         "item_greetd_bak": "  └─ будет восстановлен бэкап: {path}",
         "item_greetd_def": "  └─ будет записан стандартный конфиг greetd (agreety)",
         "item_polkit": "Правило Polkit для питания ({path})",
+        "item_greetd_dropin": "Drop-in greetd.service ({path})",
         "item_systemd": "Системный сервис systemd ({path})",
         "item_getty": "Автологин getty@tty1 ({files})",
         "item_shell": "Автозапуск в профиле оболочки: {path}",
@@ -172,6 +174,7 @@ _MSG: dict[str, dict[str, str]] = {
         "step_greetd_restore": "[+] Восстановлен конфиг /etc/greetd/config.toml",
         "step_greetd_disable": "[+] Сервис greetd отключён",
         "step_polkit_rm": "[+] Удалено правило Polkit: {path}",
+        "step_greetd_dropin_rm": "[+] Удалён drop-in greetd.service: {path}",
         "step_systemd_rm": "[+] Отключён и удалён сервис botyaradm.service",
         "step_getty_rm": "[+] Удалён автологин getty@tty1 ({path})",
         "step_shell_clean": "[+] Очищен блок botyaradm из {path} (бэкап: {bak})",
@@ -193,6 +196,7 @@ _MSG: dict[str, dict[str, str]] = {
         "item_greetd_bak": "  └─ backup will be restored: {path}",
         "item_greetd_def": "  └─ default greetd config (agreety) will be written",
         "item_polkit": "Polkit power rule ({path})",
+        "item_greetd_dropin": "greetd.service drop-in ({path})",
         "item_systemd": "Systemd service ({path})",
         "item_getty": "getty@tty1 autologin ({files})",
         "item_shell": "Shell profile autostart: {path}",
@@ -221,6 +225,7 @@ _MSG: dict[str, dict[str, str]] = {
         "step_greetd_restore": "[+] Restored /etc/greetd/config.toml",
         "step_greetd_disable": "[+] Disabled greetd service",
         "step_polkit_rm": "[+] Removed Polkit rule: {path}",
+        "step_greetd_dropin_rm": "[+] Removed greetd.service drop-in: {path}",
         "step_systemd_rm": "[+] Disabled and removed botyaradm.service",
         "step_getty_rm": "[+] Removed getty@tty1 autologin ({path})",
         "step_shell_clean": "[+] Cleaned botyaradm block from {path} (backup: {bak})",
@@ -652,6 +657,17 @@ def detect_installation() -> DetectedInstallation:
         # В /etc/polkit-1/rules.d обычно права 750 root:polkitd — проверим наличие родителя
         pass
 
+    # Drop-in'ы, которые ставит greetd-install.sh (restart.conf / vt.conf):
+    # удаляем только те, что действительно относятся к botyaradm.
+    dropin_dir = Path("/etc/systemd/system/greetd.service.d")
+    for name in ("restart.conf", "vt.conf"):
+        candidate = dropin_dir / name
+        try:
+            if candidate.is_file():
+                info.greetd_dropins.append(candidate)
+        except OSError:
+            continue
+
     prev_dm_file = Path("/var/lib/botyaradm/previous_dm")
     try:
         if prev_dm_file.is_file():
@@ -926,6 +942,10 @@ def run_uninstaller(argv: list[str] | None = None) -> int:
         any_found = True
         print(f"  • {_m(lang, 'item_polkit', path=info.polkit_rule)}")
 
+    for dropin in info.greetd_dropins:
+        any_found = True
+        print(f"  • {_m(lang, 'item_greetd_dropin', path=dropin)}")
+
     if info.systemd_service:
         any_found = True
         print(f"  • {_m(lang, 'item_systemd', path=info.systemd_service)}")
@@ -1085,6 +1105,26 @@ def run_uninstaller(argv: list[str] | None = None) -> int:
         res_pk = priv.run_root(["test", "-f", str(polkit_path)])
         if res_pk.returncode == 0 and priv.remove_path(polkit_path):
             print(_m(lang, "step_polkit_rm", path=polkit_path))
+
+    # Наши drop-in'ы для greetd.service (restart.conf / vt.conf)
+    if info.greetd_dropins or info.greetd_configured:
+        dropin_dir = Path("/etc/systemd/system/greetd.service.d")
+        candidates = list(info.greetd_dropins)
+        if not candidates:
+            candidates = [dropin_dir / n for n in ("restart.conf", "vt.conf")]
+        removed_dropin = False
+        for dropin in candidates:
+            if priv.remove_path(dropin):
+                print(_m(lang, "step_greetd_dropin_rm", path=dropin))
+                removed_dropin = True
+        if removed_dropin:
+            try:
+                if dropin_dir.is_dir() and not any(dropin_dir.iterdir()):
+                    priv.remove_path(dropin_dir)
+            except OSError:
+                pass
+            if _detect_init_system() == "systemd":
+                priv.run_root(["systemctl", "daemon-reload"])
 
     # 5.2 systemd botyaradm.service
     if info.systemd_service:

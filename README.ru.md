@@ -60,6 +60,7 @@ botyaradm/
 ├── main.py              # 🚪 Точка входа, CLI-флаги, сценарий авторизации и запуска
 ├── greetd_ipc.py        # 🤝 Протокол IPC greetd ($GREETD_SOCK) и детектор выхода из DE
 ├── greetd-install.sh    # 🛠️ Автоматический установщик и настройщик greetd + botyaradm
+├── greetd-restart.conf  # 🛟 systemd drop-in: экран входа перезапускается без лимита
 ├── uninstaller.py       # 🗑️ Удаление приложения (--uninstall) и возврат прежнего DM
 ├── menu.py              # 🖥️ Интерактивный curses TUI (сессии, выбор юзера, пароль)
 ├── setup_wizard.py      # 🧙 Мастер настройки с живым предпросмотром тем
@@ -347,6 +348,73 @@ fi
 ```bash
 python3 ~/.config/botyaradm/main.py
 ```
+
+---
+
+## 🚪 «Выход» в DE возвращает не в меню, а в голый `tty` — что делать
+
+Симптом: нажимаете **«Выход»** в XFCE/KDE/GNOME, в логе Xorg появляется
+`Server terminated successfully (0)`, и вместо экрана входа `botyaradm`
+вы оказываетесь в обычной текстовой консоли с `login:`.
+
+Это не «сломанный выход» из DE: сессия завершается правильно (код `0`).
+Ломается следующий шаг — `greetd` должен заново запустить команду из
+`[default_session]` (`botyaradm --greetd`). Если эта команда завершилась
+раньше, чем создала сессию, `greetd` пишет в журнал
+
+```text
+greetd: error: check_children: greeter exited without creating a session
+```
+
+и сам выходит с ошибкой. Тогда в игру вступает `systemd`: `Restart=always`
+поднимает `greetd` снова, но после **5 падений за 10 секунд** юнит уходит
+в `failed (start-limit-hit)` и больше не перезапускается — VT остаётся
+в текстовом режиме, и его забирает обычный `getty`. Отсюда ощущение
+«меня выкинуло в tty».
+
+### Как это исправлено в botyaradm
+
+1. **Экран входа больше не «умирает».** В режиме `greetd` любые ошибки
+   (нет `startx`, нет прав на `/var/lib/botyaradm`, Ctrl+C, отмена мастера
+   настройки) показывают причину и **перезапускают сам процесс гриттера**
+   через `execv` — PID и сокет `$GREETD_SOCK` сохраняются, поэтому для
+   `greetd` это всё тот же гриттер и его лимит перезапусков не тратится.
+2. **Drop-in `greetd.service` без лимита.** `greetd-install.sh` кладёт
+   [`greetd-restart.conf`](greetd-restart.conf) в
+   `/etc/systemd/system/greetd.service.d/restart.conf`: `StartLimitIntervalSec=0`
+   и `Restart=always`, `RestartSec=2`. Теперь экран входа поднимается
+   заново сколько угодно раз, а не 5.
+3. **`getty` не конфликтует с выбранным VT.** Установщик дополнительно
+   пишет `greetd.service.d/vt.conf` с `Conflicts=getty@ttyN.service` для
+   VT из `vt = N` (штатный unit конфликтует только с `getty@tty1`).
+4. **Видно, что гриттер перезапустился.** После «Выхода» из DE в tty/журнале
+   появляется строка
+   `[botyaradm] Возврат из сессии (tty1, boot 1a2b3c4d) — запускаю экран входа…`.
+5. **Аварийный `fallback.sh`** запускает `startx` с `-- vtN -keeptty`, чтобы
+   Xorg не уезжал на другой VT и не терял controlling tty.
+
+### Если вы всё-таки оказались в `tty`
+
+```bash
+# 1. Причина: почему гриттер не поднялся
+journalctl -b -u greetd.service -n 50 --no-pager
+
+# 2. Если видите "start-limit-hit" — сброс лимита и перезапуск
+sudo systemctl reset-failed greetd
+sudo systemctl restart greetd
+
+# 3. Поставить drop-in'ы из этого репозитория (лечит причину, а не симптом)
+sudo /opt/botyaradm/greetd-install.sh
+```
+
+Частые причины в журнале:
+
+| Запись в журнале | Что делать |
+| --- | --- |
+| `Failed to execute /opt/botyaradm/main.py` / `Permission denied` | `sudo chmod -R a+rX /opt/botyaradm` |
+| `Ошибка импорта: No module named 'curses'` | переустановить Python с модулем `curses` |
+| `x11_missing_startx` / `startx: command not found` | поставить `xorg-xinit` (`xinit`), см. раздел «Требования» |
+| `greeter exited without creating a session` + `start-limit-hit` | переустановить drop-in'ы: `sudo /opt/botyaradm/greetd-install.sh` |
 
 ---
 
