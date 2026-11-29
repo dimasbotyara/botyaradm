@@ -11,16 +11,28 @@ setup_wizard.py — Интерактивный мастер первоначал
 import curses
 import locale
 import time
+from collections.abc import Callable
 from typing import Any
 
-from config import LAST_MARKER
+from config import DEFAULT_LANGUAGE, POINTER_STYLE, SHOW_BORDERS, SHOW_HINTS
 from fuzzy_search import filter_indices
+from i18n import (
+    LANGUAGE_OPTIONS,
+    get_language,
+    get_last_marker,
+    plural,
+    set_language,
+    tr,
+)
 from settings import default_settings, save_settings
 from themes import (
     THEME_ORDER,
     THEMES,
+    are_random_themes_hidden,
     build_theme_picker_options,
+    effective_theme_id,
     get_theme,
+    get_visible_theme_ids,
     init_theme_colors,
     reset_tty_palette,
     resolve_theme_spec,
@@ -59,7 +71,7 @@ def _draw_wizard_box(
     max_y, max_x = stdscr.getmaxyx()
 
     if max_y < 10 or max_x < 28:
-        safe_addstr(stdscr, 0, 0, "botyaradm Setup: терминал слишком мал", attrs["countdown"])
+        safe_addstr(stdscr, 0, 0, tr("setup_term_too_small"), attrs["countdown"])
         stdscr.refresh()
         return 1
 
@@ -135,14 +147,14 @@ def _draw_wizard_box(
     # Строка поиска (занимает место обычного отступа перед списком).
     if searchable:
         if search_mode:
-            search_line = f" /{search_query}_   найдено: {len(items)}"
+            search_line = tr("found_count", query=search_query, count=len(items))
             safe_addstr(stdscr, y, left, truncate(search_line, box_w), attrs["accent"])
         else:
             safe_addstr(
                 stdscr,
                 y,
                 left,
-                truncate(" [/] Поиск по темам (botyaramatch)", box_w),
+                truncate(tr("wiz_search_prompt"), box_w),
                 attrs["dim"],
             )
     y += 1
@@ -151,9 +163,9 @@ def _draw_wizard_box(
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
     if show_borders:
         list_title = (
-            f"+-[ Тема {selected_idx + 1}/{len(items)} ]"
+            f"+-[ {tr('wiz_theme_title', cur=selected_idx + 1, total=len(items))} ]"
             if is_theme_step
-            else "+-[ Варианты ]"
+            else f"+-[ {tr('wiz_options_title')} ]"
         )
         fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
         safe_addstr(
@@ -165,9 +177,9 @@ def _draw_wizard_box(
         )
     else:
         list_title = (
-            f"  Тема {selected_idx + 1}/{len(items)}"
+            f"  {tr('wiz_theme_title', cur=selected_idx + 1, total=len(items))}"
             if is_theme_step
-            else "  Варианты"
+            else f"  {tr('wiz_options_title')}"
         )
         gap_top = max(1, box_w - len(list_title) - len(top_scroll))
         safe_addstr(
@@ -181,7 +193,7 @@ def _draw_wizard_box(
 
     end_idx = min(len(items), scroll_offset + visible_items)
     if not items and searchable:
-        empty_msg = "   Ничего не найдено — измени запрос или нажми Esc"
+        empty_msg = tr("empty_search")
         if show_borders:
             safe_addstr(stdscr, y, left, "|", attrs["border"])
         safe_addstr(stdscr, y, left + 1, truncate(empty_msg, inner_w).ljust(inner_w), attrs["dim"])
@@ -258,8 +270,9 @@ def _draw_wizard_box(
     if preview_h > 0 and preview_theme_id is not None:
         theme = get_theme(preview_theme_id)
         y += 1
+        prev_label = tr("wiz_preview_title", name=theme.name)
         if show_borders:
-            prev_hdr = f"+-[ Предпросмотр: {theme.name} ]"
+            prev_hdr = f"+-[ {prev_label} ]"
             fill_p = max(0, box_w - len(prev_hdr) - 1)
             safe_addstr(
                 stdscr,
@@ -273,14 +286,14 @@ def _draw_wizard_box(
                 stdscr,
                 y,
                 left,
-                truncate(f"  Предпросмотр: {theme.name}", box_w),
+                truncate(f"  {prev_label}", box_w),
                 attrs["dim"],
             )
         y += 1
 
         # Строка 1 превью: выбранный пункт
         p_left1 = f"{format_pointer(pointer_style, True)}[1] Hyprland (Wayland)"
-        p_right1 = f"{LAST_MARKER} [Wayland] "
+        p_right1 = f"{get_last_marker()} [Wayland] "
         p_gap1 = max(1, inner_w - len(p_left1) - len(p_right1))
         row1 = (p_left1 + (" " * p_gap1) + p_right1)[:inner_w]
         if len(row1) < inner_w:
@@ -319,7 +332,7 @@ def _draw_wizard_box(
         y += 1
 
         # Строка 3 превью: таймер
-        p_timer = " [!] Автозапуск через 4 сек... [########..]"
+        p_timer = tr("wiz_preview_timer")
         if show_borders:
             safe_addstr(stdscr, y, left, "|", attrs["border"])
         safe_addstr(
@@ -346,23 +359,23 @@ def _draw_wizard_box(
             y += 1
         if y < max_y:
             if search_mode:
-                hints = " [Enter] Выбрать  [Up/Down] Навигация  [Backspace] Стереть  [Esc] Отмена поиска"
+                hints = tr("wiz_hints_search")
                 if len(hints) > box_w:
-                    hints = " [Enter] Выбрать  [Backspace] Стереть  [Esc] Отмена"
+                    hints = tr("wiz_hints_search_short")
             else:
-                back_hint = "  [b] Назад" if can_go_back else ""
-                search_hint = "  [/] Поиск" if searchable else ""
+                back_hint = tr("wiz_hint_back") if can_go_back else ""
+                search_hint = tr("wiz_hint_search") if searchable else ""
                 if is_theme_step:
-                    quick_hint = "  [PgUp/PgDn] Стр."
+                    quick_hint = tr("wiz_hint_page")
                     quick_hint_short = "  [PgUp/PgDn]"
                 else:
-                    quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
-                    quick_hint_short = "  [1-9] Быстро"
-                hints = f" [Up/Down,j/k] Выбор{quick_hint}{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+                    quick_hint = tr("wiz_hint_quick_full")
+                    quick_hint_short = tr("wiz_hint_quick_short")
+                hints = tr("wiz_hints_normal", quick=quick_hint, search=search_hint, back=back_hint)
                 if len(hints) > box_w:
-                    hints = f" [Up/Down] Выбор{quick_hint_short}{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+                    hints = tr("wiz_hints_med", quick=quick_hint_short, search=search_hint, back=back_hint)
                 if len(hints) > box_w:
-                    hints = f" [Up/Down] Выбор{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+                    hints = tr("wiz_hints_compact", search=search_hint, back=back_hint)
             safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
@@ -384,6 +397,7 @@ def _prompt_step(
     show_hints: bool = True,
     preview_theme_ids: list[str] | None = None,
     searchable: bool = False,
+    theme_resolver: Callable[[], str] | None = None,
 ) -> tuple[str, int]:
     """
     Универсальный экран выбора в мастере.
@@ -398,6 +412,9 @@ def _prompt_step(
     searchable — включает поиск по списку (клавиша [/]): ввод текста фильтрует
     пункты через botyaramatch (нечётко + исправление раскладки), Enter выбирает,
     Esc отменяет поиск и возвращает полный список.
+
+    theme_resolver — опциональная функция для живого обновления темы по
+    расписанию (используется на экранах, где не активен предпросмотр тем).
     """
     full_count = len(items)
     selected_idx = max(0, min(initial_idx, full_count - 1))
@@ -416,13 +433,25 @@ def _prompt_step(
             preview_pending_until = time.monotonic() + THEME_PREVIEW_DEBOUNCE_SEC
             stdscr.timeout(30)
 
-    active_theme = _preview_theme_for(selected_idx) if is_theme_step else theme_id
+    idle_timeout_ms = 1000 if (not is_theme_step and theme_resolver is not None) else -1
+    active_theme = (
+        _preview_theme_for(selected_idx)
+        if is_theme_step
+        else (theme_resolver() if theme_resolver is not None else theme_id)
+    )
     attrs = init_theme_colors(active_theme, stdscr)
     applied_theme = active_theme
     preview_pending_until: float | None = None
-    stdscr.timeout(-1)
+    stdscr.timeout(idle_timeout_ms)
 
     while True:
+        # Живое переключение темы по расписанию (на экранах без превью тем).
+        if not is_theme_step and theme_resolver is not None:
+            scheduled_theme = theme_resolver()
+            if scheduled_theme != applied_theme:
+                attrs = init_theme_colors(scheduled_theme, stdscr)
+                applied_theme = scheduled_theme
+
         # Видимый список: при поиске — отфильтрованные индексы исходного items.
         if searchable and query:
             view_indices = filter_indices(query, items)
@@ -444,7 +473,7 @@ def _prompt_step(
                     attrs = init_theme_colors(desired_theme, stdscr)
                     applied_theme = desired_theme
                 preview_pending_until = None
-                stdscr.timeout(-1)
+                stdscr.timeout(idle_timeout_ms)
 
         preview_id = applied_theme if is_theme_step else None
 
@@ -485,7 +514,7 @@ def _prompt_step(
             continue
 
         if key == 27:
-            cur_timeout = 30 if preview_pending_until is not None else -1
+            cur_timeout = 30 if preview_pending_until is not None else idle_timeout_ms
             key = decode_escape_sequence(stdscr, cur_timeout)
             if key == curses.ERR:
                 continue
@@ -500,6 +529,7 @@ def _prompt_step(
                 query = ""
                 selected_idx = 0
                 scroll_offset = 0
+                _debounce_preview()
                 continue
             if key in (curses.KEY_ENTER, 10, 13):
                 if view_count:
@@ -519,6 +549,7 @@ def _prompt_step(
                 search_mode = False
                 selected_idx = 0
                 scroll_offset = 0
+                _debounce_preview()
                 continue
             if key in (curses.KEY_UP, curses.KEY_DOWN) and view_count:
                 if key == curses.KEY_UP:
@@ -627,31 +658,67 @@ def _wizard_main(
         result["default_user"] = users[0]
 
     # Список этапов зависит от числа пользователей:
-    # >1 пользователь: ["ask_user_mode", ("default_user"), "password", "theme"]
-    #  1 пользователь: ["password", "theme"]
-    stage = "ask_user_mode" if multi_user else "password"
-    total_main_steps = 3 if multi_user else 2
+    # >1 пользователь: ["language", "ask_user_mode", ("default_user"), "password", "theme"]
+    #  1 пользователь: ["language", "password", "theme"]
+    stage = "language"
+    total_main_steps = 4 if multi_user else 3
+    lang_codes = [opt[0] for opt in LANGUAGE_OPTIONS]
 
     while True:
-        current_theme = str(result.get("theme", "botyaradm_classic"))
+        current_theme = effective_theme_id(result)
+        cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
+        cur_pointer = str(result.get("pointer_style", POINTER_STYLE))
+        cur_hints = bool(result.get("show_hints", SHOW_HINTS))
+        resolve_live_theme = lambda: effective_theme_id(result)
 
-        if stage == "ask_user_mode":
+        if stage == "language":
+            cur_lang = str(result.get("language", DEFAULT_LANGUAGE))
+            init_idx = lang_codes.index(cur_lang) if cur_lang in lang_codes else 0
+            action, idx = _prompt_step(
+                stdscr=stdscr,
+                theme_id=current_theme,
+                step_label=tr("wiz_step_label", num=1, total=total_main_steps),
+                title=tr("wiz_lang_title"),
+                subtitle=tr("wiz_lang_subtitle"),
+                items=[(name, desc) for _code, name, desc in LANGUAGE_OPTIONS],
+                initial_idx=init_idx,
+                can_go_back=False,
+                show_borders=cur_borders,
+                pointer_style=cur_pointer,
+                show_hints=cur_hints,
+                theme_resolver=resolve_live_theme,
+            )
+            if action == "cancel":
+                return None
+            chosen_lang = lang_codes[idx]
+            result["language"] = chosen_lang
+            set_language(chosen_lang)
+            stage = "ask_user_mode" if multi_user else "password"
+
+        elif stage == "ask_user_mode":
             init_idx = 0 if result.get("ask_user_always", False) else 1
             action, idx = _prompt_step(
                 stdscr=stdscr,
                 theme_id=current_theme,
-                step_label=f"Шаг 1/{total_main_steps}",
-                title="Всегда спрашивать, какого пользователя использовать?",
-                subtitle=f"Обнаружено пользователей в системе: {len(users)} ({', '.join(users[:4])})",
+                step_label=tr("wiz_step_label", num=2, total=total_main_steps),
+                title=tr("wiz_ask_user_title"),
+                subtitle=tr("wiz_ask_user_sub", count=len(users), users=", ".join(users[:4])),
                 items=[
-                    ("Да, спрашивать при каждом запуске", "Меню выбора пользователя"),
-                    ("Нет, использовать одного по умолчанию", "Быстрый вход без выбора"),
+                    (tr("wiz_ask_user_yes"), tr("wiz_ask_user_yes_desc")),
+                    (tr("wiz_ask_user_no"), tr("wiz_ask_user_no_desc")),
                 ],
                 initial_idx=init_idx,
-                can_go_back=False,
+                can_go_back=True,
+                show_borders=cur_borders,
+                pointer_style=cur_pointer,
+                show_hints=cur_hints,
+                theme_resolver=resolve_live_theme,
             )
             if action == "cancel":
                 return None
+            if action == "back":
+                stage = "language"
+                continue
             if idx == 0:
                 result["ask_user_always"] = True
                 if result.get("default_user") not in users:
@@ -667,12 +734,16 @@ def _wizard_main(
             action, idx = _prompt_step(
                 stdscr=stdscr,
                 theme_id=current_theme,
-                step_label=f"Шаг 1/{total_main_steps}",
-                title="Какого пользователя использовать по умолчанию?",
-                subtitle="Этот пользователь будет выбираться автоматически",
-                items=[(u, "Системный пользователь") for u in users],
+                step_label=tr("wiz_step_label", num=2, total=total_main_steps),
+                title=tr("wiz_def_user_title"),
+                subtitle=tr("wiz_def_user_sub"),
+                items=[(u, tr("system_user")) for u in users],
                 initial_idx=init_idx,
                 can_go_back=True,
+                show_borders=cur_borders,
+                pointer_style=cur_pointer,
+                show_hints=cur_hints,
+                theme_resolver=resolve_live_theme,
             )
             if action == "cancel":
                 return None
@@ -683,54 +754,78 @@ def _wizard_main(
             stage = "password"
 
         elif stage == "password":
-            step_num = 2 if multi_user else 1
+            step_num = 3 if multi_user else 2
             sub = (
-                f"Найден 1 пользователь: {users[0]} (выбран автоматически)"
+                tr("wiz_pwd_sub_single", user=users[0])
                 if not multi_user
-                else "Проверка системного пароля через PAM / su при каждом входе"
+                else tr("wiz_pwd_sub_multi")
             )
             init_idx = 1 if result.get("require_password", False) else 0
             action, idx = _prompt_step(
                 stdscr=stdscr,
                 theme_id=current_theme,
-                step_label=f"Шаг {step_num}/{total_main_steps}",
-                title="Запрашивать пароль при входе?",
+                step_label=tr("wiz_step_label", num=step_num, total=total_main_steps),
+                title=tr("wiz_pwd_title"),
                 subtitle=sub,
                 items=[
-                    ("Нет, запускать без пароля", "Быстрый старт сессии"),
-                    ("Да, запрашивать системный пароль", "Дополнительная защита TTY"),
+                    (tr("wiz_pwd_no"), tr("wiz_pwd_no_desc")),
+                    (tr("wiz_pwd_yes"), tr("wiz_pwd_yes_desc")),
                 ],
                 initial_idx=init_idx,
-                can_go_back=multi_user,
+                can_go_back=True,
+                show_borders=cur_borders,
+                pointer_style=cur_pointer,
+                show_hints=cur_hints,
+                theme_resolver=resolve_live_theme,
             )
             if action == "cancel":
                 return None
             if action == "back":
-                stage = "ask_user_mode" if result.get("ask_user_always") else "default_user"
+                if multi_user:
+                    stage = "ask_user_mode" if result.get("ask_user_always") else "default_user"
+                else:
+                    stage = "language"
                 continue
             result["require_password"] = idx == 1
             stage = "theme"
 
         elif stage == "theme":
-            step_num = 3 if multi_user else 2
-            # Случайные режимы + все конкретные темы (как в меню настроек).
-            options = build_theme_picker_options(include_unset=False)
+            step_num = 4 if multi_user else 3
+            hidden_themes = result.get("hidden_themes", [])
+            # Случайные режимы + все видимые конкретные темы (как в меню настроек).
+            options = build_theme_picker_options(
+                include_unset=False,
+                hidden_themes=hidden_themes,
+            )
             specs = [opt[0] for opt in options]
             theme_items = [(opt[1], opt[2]) for opt in options]
-            preview_ids = [resolve_theme_spec(spec) for spec in specs]
+            preview_ids = [
+                resolve_theme_spec(spec, hidden_themes=hidden_themes)
+                for spec in specs
+            ]
             cur_tid = str(result.get("theme", "botyaradm_classic"))
             init_idx = specs.index(cur_tid) if cur_tid in specs else 0
+            visible_count = len(get_visible_theme_ids(hidden_themes))
+            theme_word = plural(visible_count, "тема", "темы", "тем", "theme", "themes")
+            theme_sub = (
+                tr("theme_sub_no_rand", count=visible_count, word=theme_word)
+                if are_random_themes_hidden(hidden_themes)
+                else tr("theme_sub_with_rand", count=visible_count, word=theme_word)
+            )
 
             action, idx = _prompt_step(
                 stdscr=stdscr,
                 theme_id=current_theme,
-                step_label=f"Шаг {step_num}/{total_main_steps}",
-                title="Выбери тему оформления:",
-                subtitle="Случайные темы + 39 тем · стрелки — живой предпросмотр!",
+                step_label=tr("wiz_step_label", num=step_num, total=total_main_steps),
+                title=tr("theme_title"),
+                subtitle=theme_sub,
                 items=theme_items,
                 initial_idx=init_idx,
                 is_theme_step=True,
                 can_go_back=True,
+                show_borders=cur_borders,
+                pointer_style=cur_pointer,
+                show_hints=cur_hints,
                 preview_theme_ids=preview_ids,
                 searchable=True,
             )
@@ -763,6 +858,9 @@ def run_setup_wizard(
     if current_settings:
         base.update(current_settings)
 
+    prev_lang = get_language()
+    set_language(base.get("language"))
+
     if not users:
         users = [str(base.get("default_user", "user"))]
 
@@ -781,7 +879,9 @@ def run_setup_wizard(
     finally:
         reset_tty_palette()
     if configured is None:
+        set_language(prev_lang)
         return None
 
+    set_language(configured.get("language"))
     save_settings(configured)
     return configured

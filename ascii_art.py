@@ -4,6 +4,12 @@ ascii_art.py — Вариации ASCII-арта и генератор ASCII-т�
 
 from __future__ import annotations
 
+from i18n import get_language
+
+# Максимальная длина пользовательского текста для генератора ASCII-арта:
+# 12 символов × 5 + 11 пробелов = 71 колонка (помещается в рамку 80-колоночного TTY).
+ASCII_CUSTOM_MAX_LEN = 12
+
 # ─── Встроенные готовые вариации ASCII-логотипа ──────────────────────────────
 
 ASCII_PRESETS: dict[str, list[str]] = {
@@ -13,7 +19,7 @@ ASCII_PRESETS: dict[str, list[str]] = {
         r" |  _ \ / _ \| __| | | |/ _` | '__/ _` || | | | |\/| |",
         r" | |_) | (_) | |_| |_| | (_| | | | (_| || |_| | |  | |",
         r" |____/ \___/ \__|\__, |\__,_|_|  \__,_||____/|_|  |_|",
-        r"                  |___/    [ botyaradm // TTY Launcher ]",
+        r"                  |___/  [ botyaradm // TTY Launcher ]",
     ],
     "block": [
         r" ██████╗  ██████╗ ████████╗██╗   ██╗ █████╗ ██████╗  █████╗ ",
@@ -32,30 +38,39 @@ ASCII_PRESETS: dict[str, list[str]] = {
         r"                /____/        // TTY Display Manager         ",
     ],
     "mini": [
-        r"  ╔═╗ ┌─┐ ┬─┐ ┬ ┬ ┌─┐ ┬─┐ ┌─┐  ╔╦╗ ╔╦╗",
-        r"  ╠╩╗ │ │  │  └┬┘ ├─┤ ├┬┘ ├─┤   ║║ ║║║",
-        r"  ╚═╝ └─┘  ┴   ┴  ┴ ┴ ┴└─ ┴ ┴  ═╩╝ ╩ ╩",
+        "╔═╗ ╔═╗ ╔╦╗ ╦ ╦ ╔═╗ ╦═╗ ╔═╗ ╦═╗ ╔╦╗",
+        "╠╩╗ ║ ║  ║  ╚╦╝ ╠═╣ ╠╦╝ ╠═╣ ║ ║ ║║║",
+        "╚═╝ ╚═╝  ╩   ╩  ╩ ╩ ╩╚═ ╩ ╩ ╩═╝ ╩ ╩",
     ],
     "cyber": [
-        r"  /==================================================\\",
-        r"  |  [::]  B O T Y A R A D M   //   S Y S . T T Y   |",
-        r"  |  >>>>  LINUX SESSION LAUNCHER  ::  READY  <<<<  |",
-        r"  \==================================================/",
+        "/=================================================\\",
+        "|  [::]  B O T Y A R A D M   //   S Y S . T T Y   |",
+        "|  >>>>  LINUX SESSION LAUNCHER  ::  READY  <<<<  |",
+        "\\=================================================/",
     ],
     "linux": [
-        r"      .--.       _           _                          _           ",
-        r"     |o_o |     | |__   ___ | |_ _   _  __ _ _ __ __ _ | |_ __ ___  ",
-        r"     |:_/ |     | '_ \ / _ \| __| | | |/ _` | '__/ _` || | '_ ` _ \ ",
-        r"    //   \ \    | |_) | (_) | |_| |_| | (_| | | | (_| || | | | | | |",
-        r"   (|     | )   |_.__/ \___/ \__|\__, |\__,_|_|  \__,_||_|_| |_| |_|",
-        r"  /'\_   _/`\                    |___/                              ",
+        r"     .--.      _           _                             _           ",
+        r"    |o_o |    | |__   ___ | |_ _   _  __ _ _ __ __ _  __| |_ __ ___  ",
+        r"    |:_/ |    | '_ \ / _ \| __| | | |/ _` | '__/ _` |/ _` | '_ ` _ \ ",
+        r"   //   \ \   | |_) | (_) | |_| |_| | (_| | | | (_| | (_| | | | | | |",
+        r"  (|     | )  |_.__/ \___/ \__|\__, |\__,_|_|  \__,_|\__,_|_| |_| |_|",
+        r" /'\_   _/`\                   |___/                                 ",
     ],
     "cat": [
-        r"    /\_/\        _           _                          _           ",
-        r"   ( o.o )      | |__   ___ | |_ _   _  __ _ _ __ __ _ | |_ __ ___  ",
-        r"    > ^ <       | '_ \ / _ \| __| | | |/ _` | '__/ _` || | '_ ` _ \ ",
-        r"   /|   |\      | |_) | (_) | |_| |_| | (_| | | | (_| || | | | | | |",
-        r"  (_|   |_)     |_.__/ \___/ \__|\__, |\__,_|_|  \__,_||_|_| |_| |_|",
+        r"   /\_/\       _           _                             _           ",
+        r"  ( o.o )     | |__   ___ | |_ _   _  __ _ _ __ __ _  __| |_ __ ___  ",
+        r"   > ^ <      | '_ \ / _ \| __| | | |/ _` | '__/ _` |/ _` | '_ ` _ \ ",
+        r"  /  |  \     | |_) | (_) | |_| |_| | (_| | | | (_| | (_| | | | | | |",
+        r" /   |   \    |_.__/ \___/ \__|\__, |\__,_|_|  \__,_|\__,_|_| |_| |_|",
+        r"(_/__|__\_)~                   |___/                                 ",
+    ],
+    "arch": [
+        r"      /\       _           _                             _           ",
+        r"     /  \     | |__   ___ | |_ _   _  __ _ _ __ __ _  __| |_ __ ___  ",
+        r"    /\   \    | '_ \ / _ \| __| | | |/ _` | '__/ _` |/ _` | '_ ` _ \ ",
+        r"   /  ..  \   | |_) | (_) | |_| |_| | (_| | | | (_| | (_| | | | | | |",
+        r"  /  /  \  \  |_.__/ \___/ \__|\__, |\__,_|_|  \__,_|\__,_|_| |_| |_|",
+        r" /.-'    '-.\                  |___/                                 ",
     ],
 }
 
@@ -68,11 +83,38 @@ ASCII_LOGO_STYLES: list[tuple[str, str, str]] = [
     ("cyber", "Киберпанк", "Терминальная техно-рамка"),
     ("linux", "Пингвин Tux", "Классический Tux + botyaradm"),
     ("cat", "Котик", "Уютный ASCII-котик + botyaradm"),
+    ("arch", "Arch Linux", "Логотип Arch Linux + botyaradm"),
     ("custom", "Свой текст", "Генерация ASCII-арта из своего текста"),
+]
+
+ASCII_LOGO_STYLES_EN: list[tuple[str, str, str]] = [
+    ("classic", "Classic", "Default BotyaraDM logo"),
+    ("block", "Block (Unicode)", "Bold Unicode block lettering"),
+    ("slant", "Slant", "Dynamic slanted ASCII art"),
+    ("mini", "Compact (Mini)", "Minimal 3-line double-border logo"),
+    ("cyber", "Cyberpunk", "Terminal cyber frame"),
+    ("linux", "Tux Penguin", "Classic Tux + botyaradm"),
+    ("cat", "Cat", "Cozy ASCII cat + botyaradm"),
+    ("arch", "Arch Linux", "Arch Linux logo + botyaradm"),
+    ("custom", "Custom text", "Generate ASCII art from your own text"),
 ]
 
 ASCII_LOGO_STYLE_IDS: list[str] = [item[0] for item in ASCII_LOGO_STYLES]
 ASCII_LOGO_STYLE_NAMES: dict[str, str] = {item[0]: item[1] for item in ASCII_LOGO_STYLES}
+ASCII_LOGO_STYLE_NAMES_EN: dict[str, str] = {item[0]: item[1] for item in ASCII_LOGO_STYLES_EN}
+
+
+def get_ascii_logo_styles(lang: str | None = None) -> list[tuple[str, str, str]]:
+    """Возвращает локализованный список стилей ASCII-логотипа."""
+    active = lang if lang in ("ru", "en") else get_language()
+    return list(ASCII_LOGO_STYLES_EN if active == "en" else ASCII_LOGO_STYLES)
+
+
+def get_ascii_style_name(style_id: str, lang: str | None = None) -> str:
+    """Возвращает локализованное название стиля ASCII-логотипа."""
+    active = lang if lang in ("ru", "en") else get_language()
+    names = ASCII_LOGO_STYLE_NAMES_EN if active == "en" else ASCII_LOGO_STYLE_NAMES
+    return names.get(style_id, style_id)
 
 
 # ─── Встроенный 5-строчный шрифт для генерации из текста (латиница + кириллица) ─
@@ -670,8 +712,8 @@ def render_custom_text(text: str, fill_char: str = "█") -> list[str]:
     if not cleaned:
         cleaned = "BOTYARADM"
 
-    # Ограничиваем длину, чтобы арт помещался в стандартный терминал
-    cleaned = cleaned[:14].upper()
+    # Ограничиваем длину, чтобы арт помещался в стандартный терминал (12 символов = 71 колонка)
+    cleaned = cleaned[:ASCII_CUSTOM_MAX_LEN].upper()
 
     rows = ["" for _ in range(5)]
     for idx, ch in enumerate(cleaned):

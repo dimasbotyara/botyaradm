@@ -10,7 +10,7 @@ from config import (
     ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     BOTYARADM_DIR,
-    CLEAR_TERMINAL,
+    DEFAULT_LANGUAGE,
     DEFAULT_THEME,
     POINTER_STYLE,
     SETTINGS_FILE,
@@ -25,21 +25,30 @@ from config import (
     TIME_FORMAT,
     USERNAME,
 )
-from ascii_art import ASCII_LOGO_STYLE_IDS
-from themes import is_valid_theme_spec
+from ascii_art import ASCII_CUSTOM_MAX_LEN, ASCII_LOGO_STYLE_IDS
+from i18n import SUPPORTED_LANGUAGES
+from themes import (
+    THEME_ORDER,
+    is_valid_hidden_theme_rule,
+    is_valid_schedule_spec,
+    is_valid_theme_spec,
+    resolve_hidden_theme_ids,
+)
 
 
 def default_settings() -> dict[str, Any]:
     """Возвращает словарь настроек по умолчанию."""
     return {
         "setup_completed": False,
+        "language": DEFAULT_LANGUAGE,            # "ru" | "en"
         "ask_user_always": False,
         "default_user": USERNAME,
         "require_password": False,
         "theme": DEFAULT_THEME,
-        # ─── Расписание тем по времени ─────────────────
+        # ─── Расписание и фильтрация тем ───────────────
         "theme_schedule_enabled": False,         # Включить переключение тем по часам
-        "theme_schedule": {},                    # {"0".."23": spec темы} (spec: id или random*)
+        "theme_schedule": {},                    # {"0".."23": spec темы} (id / random* / app_theme)
+        "hidden_themes": [],                     # Список правил скрытия тем (фильтры + theme_id)
         # ─── Отображение и интерфейс ───────────────────
         "time_format": TIME_FORMAT,              # "24h" | "12h"
         "show_seconds": SHOW_SECONDS,            # Показывать секунды в часах
@@ -55,7 +64,6 @@ def default_settings() -> dict[str, Any]:
         "show_hints": SHOW_HINTS,                # Показывать подсказки клавиш внизу
         # ─── Поведение и сессии ────────────────────────
         "auto_select_timeout": AUTO_SELECT_TIMEOUT,  # Таймаут автозапуска (0 = выкл)
-        "clear_terminal": CLEAR_TERMINAL,        # Очищать терминал до и после работы
         "hidden_sessions": [],                   # Список exec_cmd скрытых DE/WM
     }
 
@@ -68,10 +76,16 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
         if key in data:
             merged[key] = data[key]
 
+    if merged.get("language") not in SUPPORTED_LANGUAGES:
+        merged["language"] = DEFAULT_LANGUAGE
+
+    if not isinstance(merged.get("theme"), str) or not is_valid_theme_spec(merged["theme"]):
+        merged["theme"] = DEFAULT_THEME
+
     if merged.get("time_format") not in ("24h", "12h"):
         merged["time_format"] = TIME_FORMAT
 
-    # Расписание тем: ключи — часы "0".."23", значения — корректные spec тем.
+    # Расписание тем: ключи — часы "0".."23", значения — корректные spec (вкл. app_theme).
     raw_schedule = merged.get("theme_schedule")
     schedule: dict[str, str] = {}
     if isinstance(raw_schedule, dict):
@@ -80,9 +94,26 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
                 hour = int(key)
             except (TypeError, ValueError):
                 continue
-            if 0 <= hour <= 23 and isinstance(spec, str) and is_valid_theme_spec(spec):
+            if 0 <= hour <= 23 and isinstance(spec, str) and is_valid_schedule_spec(spec):
                 schedule[str(hour)] = spec
     merged["theme_schedule"] = schedule
+
+    # Правила скрытия тем: только валидные, без дубликатов, с гарантией ≥1 видимой темы.
+    raw_hidden_themes = merged.get("hidden_themes")
+    clean_hidden_themes: list[str] = []
+    if isinstance(raw_hidden_themes, list):
+        seen_rules: set[str] = set()
+        for rule in raw_hidden_themes:
+            if (
+                isinstance(rule, str)
+                and rule not in seen_rules
+                and is_valid_hidden_theme_rule(rule)
+            ):
+                candidate = clean_hidden_themes + [rule]
+                if len(resolve_hidden_theme_ids(candidate)) < len(THEME_ORDER):
+                    clean_hidden_themes.append(rule)
+                    seen_rules.add(rule)
+    merged["hidden_themes"] = clean_hidden_themes
 
     pointer = merged.get("pointer_style")
     if not isinstance(pointer, str) or not pointer.strip() or len(pointer) > 4:
@@ -96,7 +127,7 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(custom_text, str) or not custom_text.strip():
         merged["ascii_custom_text"] = ASCII_CUSTOM_TEXT
     else:
-        merged["ascii_custom_text"] = custom_text.strip()[:14]
+        merged["ascii_custom_text"] = custom_text.strip()[:ASCII_CUSTOM_MAX_LEN]
 
     try:
         timeout = int(merged.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
@@ -126,7 +157,6 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
         "show_session_type",
         "show_last_marker",
         "show_hints",
-        "clear_terminal",
         "theme_schedule_enabled",
     ):
         merged[bool_key] = bool(merged[bool_key])

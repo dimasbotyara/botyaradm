@@ -6,14 +6,9 @@ import curses
 import sys
 from datetime import datetime
 
-ASCII_LOGO = [
-    r"  ____        _                          ____  __  __ ",
-    r" | __ )  ___ | |_ _   _  __ _ _ __ __ _ |  _ \|  \/  |",
-    r" |  _ \ / _ \| __| | | |/ _` | '__/ _` || | | | |\/| |",
-    r" | |_) | (_) | |_| |_| | (_| | | | (_| || |_| | |  | |",
-    r" |____/ \___/ \__|\__, |\__,_|_|  \__,_||____/|_|  |_|",
-    r"                  |___/    [ botyaradm // TTY Launcher ]",
-]
+from ascii_art import ASCII_PRESETS
+
+ASCII_LOGO = list(ASCII_PRESETS["classic"])
 
 
 def clear_terminal() -> None:
@@ -91,6 +86,10 @@ def decode_escape_sequence(
                 return curses.KEY_UP
             if ch2 == ord("B"):
                 return curses.KEY_DOWN
+            if ch2 == ord("C"):
+                return curses.KEY_RIGHT
+            if ch2 == ord("D"):
+                return curses.KEY_LEFT
             if ch2 == ord("H"):
                 return curses.KEY_HOME
             if ch2 == ord("F"):

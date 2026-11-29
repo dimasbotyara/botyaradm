@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from i18n import tr
+
 # Папка запуска botyaradm (где лежат .py файлы)
 APP_DIR = Path(__file__).resolve().parent
 
@@ -82,17 +84,13 @@ def run_git_update(
     target = repo_dir or APP_DIR
 
     if not is_git_repo(target):
-        return (
-            False,
-            "Папка запуска не является git-репозиторием (.git не найден).",
-            False,
-        )
+        return (False, tr("upd_not_git"), False)
 
     if shutil.which("git") is None:
-        return (False, "Команда git не установлена в системе.", False)
+        return (False, tr("upd_no_git_cmd"), False)
 
     if not check_internet():
-        return (False, "Нет подключения к интернету.", False)
+        return (False, tr("upd_no_net"), False)
 
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -110,16 +108,16 @@ def run_git_update(
             env=env,
         )
     except subprocess.TimeoutExpired:
-        return (False, "Превышено время ожидания ответа от сервера (git pull).", False)
+        return (False, tr("upd_timeout"), False)
     except OSError as exc:
-        return (False, f"Не удалось запустить git: {exc}", False)
+        return (False, tr("upd_run_err", err=exc), False)
 
     stdout = (proc.stdout or "").strip()
     stderr = (proc.stderr or "").strip()
 
     if proc.returncode != 0:
-        err_line = stderr.splitlines()[0] if stderr else "неизвестная ошибка git pull"
-        return (False, f"Ошибка git pull: {err_line}", False)
+        err_line = stderr.splitlines()[0] if stderr else tr("upd_unknown_err")
+        return (False, tr("upd_pull_err", err=err_line), False)
 
     head_after = _git_head(target, env)
     changed = (
@@ -129,13 +127,12 @@ def run_git_update(
     )
 
     if not changed:
-        return (True, "Уже установлена последняя версия botyaradm.", False)
+        return (True, tr("upd_up_to_date"), False)
 
-    summary = stdout.splitlines()[-1] if stdout else "Обновления загружены."
+    summary = stdout.splitlines()[-1] if stdout else tr("upd_downloaded")
     return (
         True,
-        f"Обновление установлено ({summary}). "
-        "botyaradm перезапустится автоматически для применения.",
+        tr("upd_installed", summary=summary),
         True,
     )
 
