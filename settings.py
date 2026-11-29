@@ -6,6 +6,8 @@ import json
 from typing import Any
 
 from config import (
+    ASCII_CUSTOM_TEXT,
+    ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     BOTYARADM_DIR,
     CLEAR_TERMINAL,
@@ -23,6 +25,7 @@ from config import (
     TIME_FORMAT,
     USERNAME,
 )
+from ascii_art import ASCII_LOGO_STYLE_IDS
 
 
 def default_settings() -> dict[str, Any]:
@@ -39,10 +42,12 @@ def default_settings() -> dict[str, Any]:
         "show_borders": SHOW_BORDERS,            # Показывать обводку (рамки) у всех меню
         "pointer_style": POINTER_STYLE,          # Указатель выбранного пункта (>>, >, ->, ...)
         "show_ascii_logo": SHOW_ASCII_LOGO,      # Показывать ASCII-логотип
+        "ascii_logo_style": ASCII_LOGO_STYLE,    # Стиль ASCII-логотипа
+        "ascii_custom_text": ASCII_CUSTOM_TEXT,  # Текст для генератора ASCII-арта
         "show_status_bar": SHOW_STATUS_BAR,      # Показывать строку статуса
         "show_greeting": SHOW_GREETING,          # Показывать приветствие
         "show_session_type": SHOW_SESSION_TYPE,  # Показывать теги [X11]/[Wayland]/[TTY]
-        "show_last_marker": SHOW_LAST_MARKER,    # Показывать маркер *last
+        "show_last_marker": SHOW_LAST_MARKER,    # Показывать маркер *посл.
         "show_hints": SHOW_HINTS,                # Показывать подсказки клавиш внизу
         # ─── Поведение и сессии ────────────────────────
         "auto_select_timeout": AUTO_SELECT_TIMEOUT,  # Таймаут автозапуска (0 = выкл)
@@ -65,6 +70,16 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
     pointer = merged.get("pointer_style")
     if not isinstance(pointer, str) or not pointer.strip() or len(pointer) > 4:
         merged["pointer_style"] = POINTER_STYLE
+
+    logo_style = merged.get("ascii_logo_style")
+    if not isinstance(logo_style, str) or logo_style not in ASCII_LOGO_STYLE_IDS:
+        merged["ascii_logo_style"] = ASCII_LOGO_STYLE
+
+    custom_text = merged.get("ascii_custom_text")
+    if not isinstance(custom_text, str) or not custom_text.strip():
+        merged["ascii_custom_text"] = ASCII_CUSTOM_TEXT
+    else:
+        merged["ascii_custom_text"] = custom_text.strip()[:14]
 
     try:
         timeout = int(merged.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))

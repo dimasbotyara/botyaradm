@@ -14,10 +14,20 @@ import locale
 import textwrap
 from typing import Any
 
+from ascii_art import (
+    ASCII_LOGO_STYLES,
+    ASCII_LOGO_STYLE_IDS,
+    ASCII_LOGO_STYLE_NAMES,
+    get_ascii_logo,
+    render_custom_text,
+)
 from config import (
+    ASCII_CUSTOM_TEXT,
+    ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     AUTO_SELECT_TIMEOUT_OPTIONS,
     DEFAULT_THEME,
+    LAST_MARKER,
     POINTER_STYLE,
     POINTER_STYLES,
     SHOW_BORDERS,
@@ -576,6 +586,269 @@ def _git_update_screen(
         return
 
 
+def _ascii_style_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    current_style: str,
+    custom_text: str,
+    show_borders: bool = True,
+    pointer_style: str = ">>",
+    show_hints: bool = True,
+) -> str | None:
+    """
+    Экран выбора стиля ASCII-арта с живым предпросмотром логотипа.
+    Возвращает выбранный style_id или None при отмене.
+    """
+    selected_idx = (
+        ASCII_LOGO_STYLE_IDS.index(current_style)
+        if current_style in ASCII_LOGO_STYLE_IDS
+        else 0
+    )
+    scroll_offset = 0
+    stdscr.timeout(-1)
+
+    while True:
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+
+        if max_y < 14 or max_x < 40:
+            safe_addstr(stdscr, 0, 0, "botyaradm: терминал слишком мал", attrs["countdown"])
+            stdscr.refresh()
+            visible_items = 1
+        else:
+            box_w = min(76, max_x - 2)
+            inner_w = box_w - 2
+            left = max(1, (max_x - box_w) // 2)
+
+            active_style_id = ASCII_LOGO_STYLE_IDS[selected_idx]
+            preview_lines = get_ascii_logo(active_style_id, custom_text)
+            preview_h = len(preview_lines) + (2 if show_borders else 0) + 1
+
+            footer_h = (2 if show_borders else 1) if show_hints else 0
+            fixed_h = 4 + preview_h + 2 + footer_h
+            visible_items = min(len(ASCII_LOGO_STYLES), max(1, max_y - fixed_h))
+
+            if selected_idx < scroll_offset:
+                scroll_offset = selected_idx
+            elif selected_idx >= scroll_offset + visible_items:
+                scroll_offset = max(0, selected_idx - visible_items + 1)
+            max_scroll = max(0, len(ASCII_LOGO_STYLES) - visible_items)
+            scroll_offset = max(0, min(scroll_offset, max_scroll))
+
+            total_h = fixed_h + visible_items
+            y = max(0, (max_y - total_h) // 2)
+
+            # Заголовок
+            title_bar = "[ Стиль ASCII-логотипа ]"
+            if show_borders:
+                side = max(1, (box_w - len(title_bar) - 2) // 2)
+                bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
+                safe_addstr(stdscr, y, left, bar, attrs["border"])
+            else:
+                safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
+            y += 2
+
+            # Живой предпросмотр ASCII-арта
+            if show_borders:
+                p_top = "+-[ Предпросмотр ]-" + ("-" * max(0, box_w - 20)) + "+"
+                safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
+                y += 1
+            for pline in preview_lines:
+                pad_total = max(0, inner_w - len(pline))
+                pad_left = pad_total // 2
+                row_text = (" " * pad_left) + pline
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + 1, row_text[:inner_w].ljust(inner_w), attrs["accent"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+            if show_borders:
+                safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+                y += 1
+            y += 1
+
+            # Список стилей
+            if show_borders:
+                top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
+                hdr = "+-[ Выбери стиль ]-"
+                fill = max(0, box_w - len(hdr) - len(top_scroll) - 1)
+                safe_addstr(stdscr, y, left, (hdr + ("-" * fill) + top_scroll + "+")[:box_w], attrs["border"])
+            y += 1
+
+            end_idx = min(len(ASCII_LOGO_STYLES), scroll_offset + visible_items)
+            for i in range(scroll_offset, end_idx):
+                _sid, sname, sdesc = ASCII_LOGO_STYLES[i]
+                is_sel = i == selected_idx
+                ptr = format_pointer(pointer_style, is_sel)
+                left_part = f"{ptr}{sname}"
+                right_part = truncate(sdesc, max(0, inner_w - len(left_part) - 3))
+                gap = max(1, inner_w - len(left_part) - len(right_part) - 1)
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                if is_sel:
+                    row = (left_part + (" " * gap) + right_part + " ")[:inner_w].ljust(inner_w)
+                    safe_addstr(stdscr, y, left + 1, row, attrs["selected"])
+                else:
+                    safe_addstr(stdscr, y, left + 1, left_part, attrs["unselected"])
+                    safe_addstr(stdscr, y, left + 1 + len(left_part), " " * gap, attrs["unselected"])
+                    safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, right_part, attrs["dim"])
+                    safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 1
+
+            if show_borders:
+                hidden_below = len(ASCII_LOGO_STYLES) - end_idx
+                bot_scroll = f" v +{hidden_below} " if hidden_below > 0 else ""
+                fill_b = max(0, inner_w - len(bot_scroll))
+                safe_addstr(stdscr, y, left, ("+" + ("-" * fill_b) + bot_scroll + "+")[:box_w], attrs["border"])
+                y += 1
+
+            if show_hints and y < max_y:
+                hints = " [Up/Down,j/k] Выбор  [Enter] Применить  [Esc/q] Назад"
+                safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+
+            stdscr.refresh()
+
+        key = stdscr.getch()
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, -1)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+        if key in (ord("q"), ord("Q"), 27):
+            return None
+        if key in (curses.KEY_ENTER, 10, 13):
+            return ASCII_LOGO_STYLE_IDS[selected_idx]
+        if key in (curses.KEY_UP, ord("k"), ord("K")):
+            selected_idx = (selected_idx - 1) % len(ASCII_LOGO_STYLES)
+        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+            selected_idx = (selected_idx + 1) % len(ASCII_LOGO_STYLES)
+        elif key == curses.KEY_HOME:
+            selected_idx = 0
+        elif key == curses.KEY_END:
+            selected_idx = len(ASCII_LOGO_STYLES) - 1
+
+
+def _custom_ascii_text_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    current_text: str,
+    show_borders: bool = True,
+    show_hints: bool = True,
+) -> str | None:
+    """
+    Экран ввода пользовательского текста для генерации ASCII-арта
+    с живым предпросмотром результата в реальном времени.
+    """
+    text = (current_text or ASCII_CUSTOM_TEXT).strip()[:14]
+    stdscr.timeout(-1)
+    try:
+        curses.curs_set(1)
+    except curses.error:
+        pass
+
+    try:
+        while True:
+            stdscr.erase()
+            max_y, max_x = stdscr.getmaxyx()
+
+            if max_y < 14 or max_x < 40:
+                safe_addstr(stdscr, 0, 0, "Текст ASCII: " + text, attrs["greeting"])
+                stdscr.refresh()
+            else:
+                box_w = min(76, max_x - 2)
+                inner_w = box_w - 2
+                left = max(1, (max_x - box_w) // 2)
+
+                preview_lines = render_custom_text(text)
+                total_h = 15
+                y = max(0, (max_y - total_h) // 2)
+
+                title_bar = "[ Генератор ASCII-арта из текста ]"
+                if show_borders:
+                    side = max(1, (box_w - len(title_bar) - 2) // 2)
+                    bar = ("+" + ("=" * side) + title_bar + ("=" * (box_w - side - len(title_bar) - 2)) + "+")[:box_w]
+                    safe_addstr(stdscr, y, left, bar, attrs["border"])
+                else:
+                    safe_addstr(stdscr, y, left + max(0, (box_w - len(title_bar)) // 2), title_bar, attrs["accent"])
+                y += 2
+
+                # Предпросмотр
+                if show_borders:
+                    p_top = "+-[ Предпросмотр ]-" + ("-" * max(0, box_w - 20)) + "+"
+                    safe_addstr(stdscr, y, left, p_top[:box_w], attrs["border"])
+                    y += 1
+                for pline in preview_lines:
+                    pad_total = max(0, inner_w - len(pline))
+                    pad_left = pad_total // 2
+                    row_text = (" " * pad_left) + pline
+                    if show_borders:
+                        safe_addstr(stdscr, y, left, "|", attrs["border"])
+                    safe_addstr(stdscr, y, left + 1, row_text[:inner_w].ljust(inner_w), attrs["accent"])
+                    if show_borders:
+                        safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                    y += 1
+                if show_borders:
+                    safe_addstr(stdscr, y, left, ("+" + ("-" * inner_w) + "+")[:box_w], attrs["border"])
+                    y += 1
+                y += 1
+
+                # Поле ввода
+                prompt_lbl = f" Введи текст (до 14 символов, латиница/кириллица): [{len(text)}/14]"
+                safe_addstr(stdscr, y, left, truncate(prompt_lbl, box_w), attrs["greeting"])
+                y += 1
+
+                input_y = y
+                input_prefix = " > "
+                field_text = input_prefix + text
+                if show_borders:
+                    safe_addstr(stdscr, y, left, "|", attrs["border"])
+                safe_addstr(stdscr, y, left + 1, field_text[:inner_w].ljust(inner_w), attrs["selected"])
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+                y += 2
+
+                if show_hints and y < max_y:
+                    hints = " [Enter] Сохранить и применить  [Backspace] Стереть  [Esc] Отмена"
+                    safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+
+                cursor_x = min(left + 1 + len(field_text), left + box_w - 2)
+                try:
+                    stdscr.move(input_y, cursor_x)
+                except curses.error:
+                    pass
+                stdscr.refresh()
+
+            try:
+                ch = stdscr.get_wch()
+            except curses.error:
+                continue
+
+            if ch == curses.KEY_RESIZE:
+                continue
+            if ch in ("\x03", 3):
+                raise KeyboardInterrupt
+            if ch in ("\x1b", 27):
+                return None
+            if ch in ("\n", "\r", 10, 13, curses.KEY_ENTER):
+                cleaned = text.strip()
+                return cleaned if cleaned else ASCII_CUSTOM_TEXT
+            if ch in (curses.KEY_BACKSPACE, "\b", "\x7f", 127, 8):
+                text = text[:-1]
+            elif isinstance(ch, str) and ch.isprintable() and len(text) < 14:
+                text += ch
+    finally:
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+
+
 def _bool_label(value: bool) -> str:
     return "Да" if value else "Нет"
 
@@ -691,6 +964,24 @@ def _settings_main(
                 "enabled": True,
             }
         )
+        cur_logo_style = str(result.get("ascii_logo_style", ASCII_LOGO_STYLE))
+        rows.append(
+            {
+                "key": "ascii_logo_style",
+                "label": "Стиль ASCII-логотипа",
+                "value": ASCII_LOGO_STYLE_NAMES.get(cur_logo_style, cur_logo_style),
+                "enabled": bool(result.get("show_ascii_logo", True)),
+            }
+        )
+        cur_custom_text = str(result.get("ascii_custom_text", ASCII_CUSTOM_TEXT))
+        rows.append(
+            {
+                "key": "ascii_custom_text",
+                "label": "Текст своего ASCII-арта",
+                "value": f"«{cur_custom_text}»",
+                "enabled": bool(result.get("show_ascii_logo", True)),
+            }
+        )
         rows.append(
             {
                 "key": "show_status_bar",
@@ -718,7 +1009,7 @@ def _settings_main(
         rows.append(
             {
                 "key": "show_last_marker",
-                "label": "Маркер *last у последней сессии",
+                "label": f"Маркер {LAST_MARKER} у последней сессии",
                 "value": _bool_label(bool(result.get("show_last_marker", True))),
                 "enabled": True,
             }
@@ -856,6 +1147,13 @@ def _settings_main(
                 idx = pointer_symbols.index(cur_sym) if cur_sym in pointer_symbols else 0
                 result["pointer_style"] = pointer_symbols[(idx + direction) % len(pointer_symbols)]
                 apply_and_save()
+            elif cur_key == "ascii_logo_style":
+                cur_st = str(result.get("ascii_logo_style", ASCII_LOGO_STYLE))
+                idx = ASCII_LOGO_STYLE_IDS.index(cur_st) if cur_st in ASCII_LOGO_STYLE_IDS else 0
+                result["ascii_logo_style"] = ASCII_LOGO_STYLE_IDS[
+                    (idx + direction) % len(ASCII_LOGO_STYLE_IDS)
+                ]
+                apply_and_save()
             elif cur_key == "auto_select_timeout":
                 cur_t = int(result.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
                 idx = (
@@ -893,6 +1191,33 @@ def _settings_main(
                 )
                 if action == "ok":
                     result["pointer_style"] = pointer_symbols[idx]
+                    apply_and_save()
+                return
+            if cur_key == "ascii_logo_style":
+                chosen_style = _ascii_style_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    current_style=str(result.get("ascii_logo_style", ASCII_LOGO_STYLE)),
+                    custom_text=str(result.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                )
+                if chosen_style is not None:
+                    result["ascii_logo_style"] = chosen_style
+                    apply_and_save()
+                return
+            if cur_key == "ascii_custom_text":
+                new_text = _custom_ascii_text_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    current_text=str(result.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+                    show_borders=cur_borders,
+                    show_hints=cur_hints,
+                )
+                if new_text is not None:
+                    result["ascii_custom_text"] = new_text
+                    result["ascii_logo_style"] = "custom"
                     apply_and_save()
                 return
             if cur_key == "hidden_sessions":

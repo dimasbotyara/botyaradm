@@ -161,6 +161,7 @@ def main(argv: list[str] | None = None) -> None:
             return tty_only if tty_only else raw_sessions
 
         # ─── Шаг 5: Главное меню (с возможностью открыть [w] Настройки) ───
+        is_first_menu_show = True
         while True:
             visible_sessions = _filter_sessions(all_sessions, user_settings)
             result = show_menu(
@@ -169,7 +170,9 @@ def main(argv: list[str] | None = None) -> None:
                 username=selected_user,
                 theme_id=theme_id,
                 user_settings=user_settings,
+                allow_autostart=is_first_menu_show,
             )
+            is_first_menu_show = False
 
             if result is None:
                 if clear_term:

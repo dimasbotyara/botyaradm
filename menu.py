@@ -15,9 +15,13 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from ascii_art import get_ascii_logo
 from config import (
+    ASCII_CUSTOM_TEXT,
+    ASCII_LOGO_STYLE,
     AUTO_SELECT_TIMEOUT,
     DEFAULT_THEME,
+    LAST_MARKER,
     POINTER_STYLE,
     SETTINGS_OPTION_EXEC,
     SHOW_ASCII_LOGO,
@@ -99,15 +103,17 @@ def _draw_logo_or_bar(
     box_w: int,
     show_logo: bool,
     show_borders: bool = True,
+    logo_lines: list[str] | None = None,
 ) -> int:
     """Рисует ASCII-логотип или компактный заголовок. Возвращает новый y."""
     inner_w = box_w - 2
-    if show_logo:
+    active_logo = logo_lines if logo_lines is not None else ASCII_LOGO
+    if show_logo and active_logo:
         if show_borders:
             border_top = "+" + "=" * inner_w + "+"
             safe_addstr(stdscr, y, left, border_top, attrs["border"])
             y += 1
-        for logo_line in ASCII_LOGO:
+        for logo_line in active_logo:
             pad_total = max(0, inner_w - len(logo_line))
             pad_left = pad_total // 2
             pad_right = pad_total - pad_left
@@ -173,6 +179,10 @@ def _user_menu_main(
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    logo_lines = get_ascii_logo(
+        str(cfg.get("ascii_logo_style", ASCII_LOGO_STYLE)),
+        str(cfg.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+    )
     show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
 
     try:
@@ -207,7 +217,7 @@ def _user_menu_main(
             left = max(1, (max_x - box_w) // 2)
 
             show_logo = cfg_show_logo and max_y >= 20 and box_w >= 60
-            logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
+            logo_h = (len(logo_lines) + (2 if show_borders else 0)) if show_logo else 1
             fixed_h = logo_h + 7
             visible_items = min(len(users), max(1, max_y - fixed_h))
             if selected_idx < scroll_offset:
@@ -218,7 +228,7 @@ def _user_menu_main(
             scroll_offset = max(0, min(scroll_offset, max_scroll))
 
             y = max(0, (max_y - (fixed_h + visible_items)) // 2)
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
             y += 1
 
             heading_ptr = format_heading_pointer(pointer_style)
@@ -397,6 +407,10 @@ def _password_prompt_main(
     show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
     pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    logo_lines = get_ascii_logo(
+        str(cfg.get("ascii_logo_style", ASCII_LOGO_STYLE)),
+        str(cfg.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+    )
     show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
 
     try:
@@ -430,11 +444,11 @@ def _password_prompt_main(
             left = max(1, (max_x - box_w) // 2)
 
             show_logo = cfg_show_logo and max_y >= 20 and box_w >= 60
-            logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
+            logo_h = (len(logo_lines) + (2 if show_borders else 0)) if show_logo else 1
             total_h = logo_h + 9
             y = max(0, (max_y - total_h) // 2)
 
-            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
+            y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
             y += 1
 
             heading_ptr = format_heading_pointer(pointer_style)
@@ -616,6 +630,10 @@ def _draw_ui(
     time_format = str(cfg.get("time_format", TIME_FORMAT))
     show_seconds = bool(cfg.get("show_seconds", SHOW_SECONDS))
     cfg_show_logo = bool(cfg.get("show_ascii_logo", SHOW_ASCII_LOGO))
+    logo_lines = get_ascii_logo(
+        str(cfg.get("ascii_logo_style", ASCII_LOGO_STYLE)),
+        str(cfg.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
+    )
     cfg_show_status = bool(cfg.get("show_status_bar", SHOW_STATUS_BAR))
     cfg_show_greeting = bool(cfg.get("show_greeting", SHOW_GREETING))
     cfg_show_session_type = bool(cfg.get("show_session_type", SHOW_SESSION_TYPE))
@@ -647,7 +665,7 @@ def _draw_ui(
     show_logo = cfg_show_logo and max_y >= 21 and box_w >= 60
     show_status = cfg_show_status and max_y >= 13
 
-    logo_h = (len(ASCII_LOGO) + (2 if show_borders else 0)) if show_logo else 1
+    logo_h = (len(logo_lines) + (2 if show_borders else 0)) if show_logo else 1
     status_h = 1 if show_status else 0
     greeting_h = len(greeting_lines)
     countdown_h = 2 if (countdown_active or countdown_cancelled_msg) else 0
@@ -678,7 +696,7 @@ def _draw_ui(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка / ASCII-логотип ───────────────────────
-    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders)
+    y = _draw_logo_or_bar(stdscr, attrs, y, left, box_w, show_logo, show_borders, logo_lines)
 
     # ─── 2. Строка статуса ─────────────────────────────
     if show_status:
@@ -743,8 +761,8 @@ def _draw_ui(
         badge_text, badge_style = (
             _session_badge(exec_cmd) if cfg_show_session_type else ("", "dim")
         )
-        # Маркер *last — слева от типа сессии: «*last [X11]», а не «[X11] *last»
-        last_marker = "*last" if is_last else ""
+        # Маркер *посл. — слева от типа сессии: «*посл. [X11]», а не «[X11] *посл.»
+        last_marker = LAST_MARKER if is_last else ""
         right_meta = " ".join(part for part in (last_marker, badge_text) if part)
 
         reserved_right = (len(right_meta) + 2) if right_meta else 1
@@ -865,6 +883,7 @@ def _curses_main(
     username: str,
     theme_id: str,
     user_settings: dict[str, Any] | None = None,
+    allow_autostart: bool = True,
 ) -> tuple[str, str] | None:
     """Основной цикл интерактивного curses-меню."""
     cfg = user_settings or {}
@@ -887,7 +906,7 @@ def _curses_main(
     selected_idx, default_result = _find_default_index(sessions, last_used_exec)
     scroll_offset = 0
 
-    countdown_active = default_result is not None and auto_timeout > 0
+    countdown_active = allow_autostart and default_result is not None and auto_timeout > 0
     countdown_cancelled_msg = False
     deadline = time.monotonic() + auto_timeout if countdown_active else 0.0
 
@@ -982,6 +1001,7 @@ def show_menu(
     username: str | None = None,
     theme_id: str = DEFAULT_THEME,
     user_settings: dict[str, Any] | None = None,
+    allow_autostart: bool = True,
 ) -> tuple[str, str] | None:
     """
     Показывает интерактивное curses-меню и возвращает выбор пользователя.
@@ -1005,4 +1025,5 @@ def show_menu(
         active_user,
         theme_id,
         user_settings,
+        allow_autostart,
     )
