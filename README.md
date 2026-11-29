@@ -505,6 +505,7 @@ Notes:
 - The base theme can also be random — all random modes are available in its picker, just like in the schedule.
 - The schedule applies live: leave the main menu open and the interface recolors automatically when an assigned hour begins.
 - Schedule settings are stored in `settings.json` (`theme_schedule_enabled` and `theme_schedule`).
+- **Settings show both themes at once**: the **"Color theme"** row displays the app theme plus the theme currently supplied by the schedule, e.g. `Gruvbox Dark (Tokyo Night Storm)`. The part in parentheses is the time-of-day theme; there are no parentheses when the schedule is off, when the current hour is set to "App's configured theme", or when both names match. Random modes are shown as the theme that was actually rolled.
 
 ---
 
