@@ -18,7 +18,7 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 
 ## ✨ Features
 
-- 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`).
+- 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`). The [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) search library is vendored right into the repo (MIT) and is itself dependency-free — nothing to `pip install`.
 - 🎨 **Clean ASCII `curses` TUI & 39 Color Themes** — renders crisp ASCII box borders, logo, session type badges (`[X11]`, `[Wayland]`, `[TTY]`), live clock, and adaptive layout for both large terminals and classic 80×24 Linux TTYs. Includes 39 built-in themes (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light/Dark Hard**, **Pacman (Arch Linux)**, **Catppuccin Mocha/Macchiato/Frappé/Latte**, **Dracula**, **Nord**, **Tokyo Night/Storm**, **One Dark/Light**, **Monokai Pro**, **Solarized Dark/Light**, **Everforest**, **Kanagawa/Dragon**, **Rosé Pine/Dawn**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **GitHub Dark**, **Night Owl**, **Palenight**, **Horizon**, **Nightfox**, **Modus Operandi**, **Monochrome**) with 256-color and 8-color TTY fallback!
 - 🧙 **Interactive First-Run Setup Wizard** — automatically launches on first run (or anytime via `--setup`):
   - **User selection mode**: if multiple human users exist, choose whether to always ask on login or pick a default user (with 1 user, it is selected automatically).
@@ -27,6 +27,7 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 - ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, theme schedule, user handling, default user and the password prompt in one list — no wizard steps, changes apply and save instantly.
 - 🕐 **Time-of-Day Theme Schedule** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode). Press `Enter` on any hour to pick a theme with live preview. The theme switches live in the open menu when a new hour begins.
 - 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. Available both in the main theme picker and in the hourly schedule. A random theme stays stable within the hour and changes with each new hour/day.
+- 🔎 **Theme Search** — in any theme picker press `/` and start typing: the list filters as you type. Powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (fuzzy matching + `ё`/`е` normalization + **keyboard-layout fixing**: `тщкв` → `nord`, `gruvboks` → Gruvbox). Searches both theme names and descriptions. `Enter` selects, `Esc` cancels the search.
 - 🔄 **Auto-Restart After Update** — the `git pull` update check in Settings automatically restarts botyaradm when an update actually changed files, applying the new code with no manual steps.
 - 🕰️ **Proper 12h Clock** — the clock shows a correct `AM`/`PM` suffix in any locale (previously the suffix vanished in the Russian `ru_RU.UTF-8` locale due to `strftime("%p")` behavior).
 - 🧹 **Clean Terminal Before & After** — clears the terminal before starting the TUI and cleanly clears it upon exiting or launching a session.
@@ -54,6 +55,8 @@ botyaradm/
 ├── setup_wizard.py      # 🧙 First-run setup wizard with live theme preview
 ├── settings_menu.py     # ⚙️ Full settings menu (`w`), instant apply & save
 ├── themes.py            # 🎨 39 color themes (256-color + 8-color TTY fallback)
+├── fuzzy_search.py      # 🔎 Theme search on top of botyaramatch (substring + fuzzy + layout)
+├── botyaramatch/        # 📦 Vendored fuzzy-matching library (MIT)
 ├── auth.py              # 🔐 System user detection & PAM/su password check
 ├── settings.py          # 💾 Persistent settings (~/.config/botyaradm/settings.json)
 ├── tui_utils.py         # 🧹 Terminal clearing & shared curses helpers
@@ -270,6 +273,24 @@ Notes:
 - The base theme (**"Тема оформления"**) can also be random — all random modes are available in its picker, just like in the schedule.
 - The schedule applies live: leave the main menu open and the interface recolors automatically when an assigned hour begins.
 - Schedule settings are stored in `~/.config/botyaradm/settings.json` (`theme_schedule_enabled` and `theme_schedule`).
+
+---
+
+## 🔎 Theme Search
+
+Every theme picker (base theme, hourly schedule, first-run wizard) supports search:
+
+1. Press `/` — a search line appears.
+2. Start typing a theme name (or part of it) — the list filters as you type, and the live preview shows the theme under the cursor.
+3. `↑`/`↓` navigate the matches, `Enter` selects, `Backspace` deletes a character, `Esc` cancels the search and restores the full list.
+
+Search is powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (MIT, bundled in the repo, no external dependencies):
+
+- **Fuzzy matching** (Levenshtein + trigrams) tolerates typos: `gruvboks` → Gruvbox, `nrd` → Nord.
+- **Substring & prefix** matching: `cat` → Catppuccin, `mocha` → Catppuccin Mocha.
+- **`ё`/`е` and case normalization** — `Ёлка` and `елка` are treated identically.
+- **Keyboard-layout fixing** — typed in the wrong layout? Search still understands: `тщкв` → `nord`, `руддщ` → `hello`.
+- **Description search** — e.g. `янтарь` (amber) finds themes with an amber accent.
 
 ---
 

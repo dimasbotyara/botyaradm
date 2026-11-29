@@ -961,6 +961,7 @@ def _theme_schedule_screen(
             pointer_style=pointer_style,
             show_hints=show_hints,
             preview_theme_ids=preview_ids,
+            searchable=True,
         )
         if action == "ok":
             chosen = specs[idx]
@@ -1481,6 +1482,7 @@ def _settings_main(
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
                     preview_theme_ids=preview_ids,
+                    searchable=True,
                 )
                 if action == "ok":
                     result["theme"] = specs[idx]

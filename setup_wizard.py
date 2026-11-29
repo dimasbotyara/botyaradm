@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from config import LAST_MARKER
+from fuzzy_search import filter_indices
 from settings import default_settings, save_settings
 from themes import (
     THEME_ORDER,
@@ -49,6 +50,9 @@ def _draw_wizard_box(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
+    searchable: bool = False,
+    search_mode: bool = False,
+    search_query: str = "",
 ) -> int:
     """Отрисовывает экран мастера настройки. Возвращает число видимых строк."""
     stdscr.erase()
@@ -74,6 +78,8 @@ def _draw_wizard_box(
     fixed_h = header_h + sub_h + menu_chrome_h + preview_h + footer_h + spacers_h
     avail_items = max(1, max_y - fixed_h)
     visible_items = min(len(items), avail_items)
+    if not items and searchable:
+        visible_items = 1  # строка-заглушка «Ничего не найдено»
 
     if selected_idx < scroll_offset:
         scroll_offset = selected_idx
@@ -126,6 +132,19 @@ def _draw_wizard_box(
         )
         y += 1
 
+    # Строка поиска (занимает место обычного отступа перед списком).
+    if searchable:
+        if search_mode:
+            search_line = f" /{search_query}_   найдено: {len(items)}"
+            safe_addstr(stdscr, y, left, truncate(search_line, box_w), attrs["accent"])
+        else:
+            safe_addstr(
+                stdscr,
+                y,
+                left,
+                truncate(" [/] Поиск по темам (botyaramatch)", box_w),
+                attrs["dim"],
+            )
     y += 1
 
     # ─── 3. Список вариантов ───────────────────────────
@@ -161,6 +180,14 @@ def _draw_wizard_box(
     y += 1
 
     end_idx = min(len(items), scroll_offset + visible_items)
+    if not items and searchable:
+        empty_msg = "   Ничего не найдено — измени запрос или нажми Esc"
+        if show_borders:
+            safe_addstr(stdscr, y, left, "|", attrs["border"])
+        safe_addstr(stdscr, y, left + 1, truncate(empty_msg, inner_w).ljust(inner_w), attrs["dim"])
+        if show_borders:
+            safe_addstr(stdscr, y, left + box_w - 1, "|", attrs["border"])
+        y += 1
     for i in range(scroll_offset, end_idx):
         label, desc = items[i]
         is_sel = i == selected_idx
@@ -318,18 +345,24 @@ def _draw_wizard_box(
             safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
             y += 1
         if y < max_y:
-            back_hint = "  [b] Назад" if can_go_back else ""
-            if is_theme_step:
-                quick_hint = "  [PgUp/PgDn] Стр."
-                quick_hint_short = "  [PgUp/PgDn]"
+            if search_mode:
+                hints = " [Enter] Выбрать  [Up/Down] Навигация  [Backspace] Стереть  [Esc] Отмена поиска"
+                if len(hints) > box_w:
+                    hints = " [Enter] Выбрать  [Backspace] Стереть  [Esc] Отмена"
             else:
-                quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
-                quick_hint_short = "  [1-9] Быстро"
-            hints = f" [Up/Down,j/k] Выбор{quick_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
-            if len(hints) > box_w:
-                hints = f" [Up/Down] Выбор{quick_hint_short}  [Enter] Далее{back_hint}  [Esc] Выход"
-            if len(hints) > box_w:
-                hints = f" [Up/Down] Выбор  [Enter] Далее{back_hint}  [Esc] Выход"
+                back_hint = "  [b] Назад" if can_go_back else ""
+                search_hint = "  [/] Поиск" if searchable else ""
+                if is_theme_step:
+                    quick_hint = "  [PgUp/PgDn] Стр."
+                    quick_hint_short = "  [PgUp/PgDn]"
+                else:
+                    quick_hint = "  [1-9] Быстро  [PgUp/PgDn]"
+                    quick_hint_short = "  [1-9] Быстро"
+                hints = f" [Up/Down,j/k] Выбор{quick_hint}{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+                if len(hints) > box_w:
+                    hints = f" [Up/Down] Выбор{quick_hint_short}{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
+                if len(hints) > box_w:
+                    hints = f" [Up/Down] Выбор{search_hint}  [Enter] Далее{back_hint}  [Esc] Выход"
             safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
 
     stdscr.refresh()
@@ -350,23 +383,38 @@ def _prompt_step(
     pointer_style: str = ">>",
     show_hints: bool = True,
     preview_theme_ids: list[str] | None = None,
+    searchable: bool = False,
 ) -> tuple[str, int]:
     """
     Универсальный экран выбора в мастере.
     Возвращает ("ok", idx), ("back", 0) или ("cancel", 0).
+    idx — всегда индекс в ИСХОДном списке items (даже при поиске).
 
     preview_theme_ids — необязательный список конкретных theme_id для живого
     предпросмотра каждого пункта (по индексу). Используется экраном расписания
     тем, где пункты — это спецификации (в т.ч. случайные), а не сами темы.
     Если None — в режиме темы предпросмотр берётся из THEME_ORDER.
+
+    searchable — включает поиск по списку (клавиша [/]): ввод текста фильтрует
+    пункты через botyaramatch (нечётко + исправление раскладки), Enter выбирает,
+    Esc отменяет поиск и возвращает полный список.
     """
-    selected_idx = max(0, min(initial_idx, len(items) - 1))
+    full_count = len(items)
+    selected_idx = max(0, min(initial_idx, full_count - 1))
     scroll_offset = 0
+    query = ""
+    search_mode = False
 
     def _preview_theme_for(idx: int) -> str:
         if preview_theme_ids is not None and 0 <= idx < len(preview_theme_ids):
             return preview_theme_ids[idx]
         return THEME_ORDER[idx]
+
+    def _debounce_preview() -> None:
+        nonlocal preview_pending_until
+        if is_theme_step:
+            preview_pending_until = time.monotonic() + THEME_PREVIEW_DEBOUNCE_SEC
+            stdscr.timeout(30)
 
     active_theme = _preview_theme_for(selected_idx) if is_theme_step else theme_id
     attrs = init_theme_colors(active_theme, stdscr)
@@ -375,10 +423,24 @@ def _prompt_step(
     stdscr.timeout(-1)
 
     while True:
-        desired_theme = _preview_theme_for(selected_idx) if is_theme_step else None
+        # Видимый список: при поиске — отфильтрованные индексы исходного items.
+        if searchable and query:
+            view_indices = filter_indices(query, items)
+        else:
+            view_indices = list(range(full_count))
+        view_items = [items[i] for i in view_indices]
+        view_count = len(view_items)
+        selected_idx = max(0, min(selected_idx, view_count - 1)) if view_count else 0
+        cur_orig = view_indices[selected_idx] if view_count else None
+
+        desired_theme = (
+            _preview_theme_for(cur_orig)
+            if (is_theme_step and cur_orig is not None)
+            else None
+        )
         if is_theme_step and preview_pending_until is not None:
             if time.monotonic() >= preview_pending_until:
-                if desired_theme != applied_theme:
+                if desired_theme is not None and desired_theme != applied_theme:
                     attrs = init_theme_colors(desired_theme, stdscr)
                     applied_theme = desired_theme
                 preview_pending_until = None
@@ -392,7 +454,7 @@ def _prompt_step(
             step_label=step_label,
             title=title,
             subtitle=subtitle,
-            items=items,
+            items=view_items,
             selected_idx=selected_idx,
             scroll_offset=scroll_offset,
             preview_theme_id=preview_id,
@@ -400,6 +462,9 @@ def _prompt_step(
             show_borders=show_borders,
             pointer_style=pointer_style,
             show_hints=show_hints,
+            searchable=searchable,
+            search_mode=search_mode,
+            search_query=query,
         )
 
         if selected_idx < scroll_offset:
@@ -407,9 +472,14 @@ def _prompt_step(
         elif selected_idx >= scroll_offset + visible_items:
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
-        key = stdscr.getch()
-        if key == curses.ERR:
+        # get_wch() декодирует UTF-8 в полноценные Unicode-символы (важно для
+        # поиска на кириллице и исправления раскладки). Специальные клавиши
+        # приходят как int, символы — как str; нормализуем символы в ord().
+        try:
+            raw_key = stdscr.get_wch()
+        except curses.error:
             continue
+        key = ord(raw_key) if isinstance(raw_key, str) else raw_key
 
         if key == curses.KEY_RESIZE:
             continue
@@ -422,6 +492,61 @@ def _prompt_step(
 
         if key == 3:
             raise KeyboardInterrupt
+
+        # ─── Режим поиска: ввод текста фильтрует список ─
+        if search_mode:
+            if key == 27:  # Esc — отменить поиск, вернуть полный список
+                search_mode = False
+                query = ""
+                selected_idx = 0
+                scroll_offset = 0
+                continue
+            if key in (curses.KEY_ENTER, 10, 13):
+                if view_count:
+                    stdscr.timeout(-1)
+                    return ("ok", view_indices[selected_idx])
+                continue
+            if key in (curses.KEY_BACKSPACE, 127, 8):
+                query = query[:-1]
+                selected_idx = 0
+                scroll_offset = 0
+                if not query:
+                    search_mode = False
+                _debounce_preview()
+                continue
+            if key == 21:  # Ctrl+U — очистить запрос и выйти из поиска
+                query = ""
+                search_mode = False
+                selected_idx = 0
+                scroll_offset = 0
+                continue
+            if key in (curses.KEY_UP, curses.KEY_DOWN) and view_count:
+                if key == curses.KEY_UP:
+                    selected_idx = (selected_idx - 1) % view_count
+                else:
+                    selected_idx = (selected_idx + 1) % view_count
+                _debounce_preview()
+                continue
+            if 32 <= key <= 126 or key >= 160:
+                try:
+                    ch = chr(key)
+                except ValueError:
+                    continue
+                if ch.isprintable():
+                    query += ch
+                    selected_idx = 0
+                    scroll_offset = 0
+                    _debounce_preview()
+                continue
+            continue
+
+        # ─── Обычный режим ─────────────────────────────
+        if searchable and key == ord("/"):
+            search_mode = True
+            query = ""
+            selected_idx = 0
+            scroll_offset = 0
+            continue
 
         if key in (ord("q"), ord("Q"), 27):
             stdscr.timeout(-1)
@@ -438,34 +563,36 @@ def _prompt_step(
             return ("back", 0)
 
         if key in (curses.KEY_ENTER, 10, 13):
-            stdscr.timeout(-1)
-            return ("ok", selected_idx)
+            if view_count:
+                stdscr.timeout(-1)
+                return ("ok", view_indices[selected_idx])
+            continue
 
         if not is_theme_step:
             if ord("1") <= key <= ord("9"):
                 idx = key - ord("1")
-                if idx < len(items):
+                if idx < full_count:
                     return ("ok", idx)
-            elif key == ord("0") and len(items) >= 10:
+            elif key == ord("0") and full_count >= 10:
                 return ("ok", 9)
 
         prev_idx = selected_idx
-        if key in (curses.KEY_UP, ord("k"), ord("K")):
-            selected_idx = (selected_idx - 1) % len(items)
-        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
-            selected_idx = (selected_idx + 1) % len(items)
-        elif key in (curses.KEY_HOME, ord("g")):
-            selected_idx = 0
-        elif key in (curses.KEY_END, ord("G")):
-            selected_idx = len(items) - 1
-        elif key == curses.KEY_PPAGE:
-            selected_idx = max(0, selected_idx - visible_items)
-        elif key == curses.KEY_NPAGE:
-            selected_idx = min(len(items) - 1, selected_idx + visible_items)
+        if view_count:
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected_idx = (selected_idx - 1) % view_count
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+                selected_idx = (selected_idx + 1) % view_count
+            elif key in (curses.KEY_HOME, ord("g")):
+                selected_idx = 0
+            elif key in (curses.KEY_END, ord("G")):
+                selected_idx = view_count - 1
+            elif key == curses.KEY_PPAGE:
+                selected_idx = max(0, selected_idx - visible_items)
+            elif key == curses.KEY_NPAGE:
+                selected_idx = min(view_count - 1, selected_idx + visible_items)
 
         if is_theme_step and selected_idx != prev_idx:
-            preview_pending_until = time.monotonic() + THEME_PREVIEW_DEBOUNCE_SEC
-            stdscr.timeout(30)
+            _debounce_preview()
 
         if selected_idx < scroll_offset:
             scroll_offset = selected_idx
@@ -605,6 +732,7 @@ def _wizard_main(
                 is_theme_step=True,
                 can_go_back=True,
                 preview_theme_ids=preview_ids,
+                searchable=True,
             )
             if action == "cancel":
                 return None
