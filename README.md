@@ -469,11 +469,20 @@ What `--uninstall` does:
 
 | Option | Description |
 | --- | --- |
-| `--greetd` | Run as a greeter for the `greetd` daemon (uses `$GREETD_SOCK`) |
-| `--no-autostart` | Disable the auto-launch countdown timer for this invocation |
+| `-h`, `--help` | Show help in the configured language; English if no settings file exists |
+| `-v`, `--version` | Print the application version identifier (option case is ignored) |
+| `-m`, `--minimal` | No curses or screen clearing: optional password prompt, settings and DE/WM list |
+| `-s`, `--settings` | Open only the full-screen settings menu |
+| `-c`, `--config` | Pick an installed terminal editor and open the active `settings.json` |
+| `-g`, `--greetd` | Run as a greeter for the `greetd` daemon (uses `$GREETD_SOCK`) |
+| `-n`, `--no-autostart` | Disable the auto-launch countdown timer for this invocation |
 | `--setup` | Force-open the initial Setup Wizard |
+| `--user NAME` | Select a user; `--user=NAME` is also accepted |
+| `--password`, `--no-password` | Override password prompting for this invocation only |
+| `--check` | Check curses and interactive TTY availability |
 | `--uninstall` | Interactive full uninstaller & Display Manager restorer |
-| `-h`, `--help` | Show CLI usage help |
+
+Options can be combined: `botyaradm -s -m` prints settings in plain-text mode and `botyaradm -c` opens the editor. **Option names** are case-insensitive (`-V` equals `-v`); values such as usernames remain case-sensitive. Unknown options print an error and the help text.
 
 ---
 
