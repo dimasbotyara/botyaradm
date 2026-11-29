@@ -341,22 +341,33 @@ def _prompt_step(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
+    preview_theme_ids: list[str] | None = None,
 ) -> tuple[str, int]:
     """
     Универсальный экран выбора в мастере.
     Возвращает ("ok", idx), ("back", 0) или ("cancel", 0).
+
+    preview_theme_ids — необязательный список конкретных theme_id для живого
+    предпросмотра каждого пункта (по индексу). Используется экраном расписания
+    тем, где пункты — это спецификации (в т.ч. случайные), а не сами темы.
+    Если None — в режиме темы предпросмотр берётся из THEME_ORDER.
     """
     selected_idx = max(0, min(initial_idx, len(items) - 1))
     scroll_offset = 0
 
-    active_theme = THEMES[THEME_ORDER[selected_idx]].id if is_theme_step else theme_id
+    def _preview_theme_for(idx: int) -> str:
+        if preview_theme_ids is not None and 0 <= idx < len(preview_theme_ids):
+            return preview_theme_ids[idx]
+        return THEME_ORDER[idx]
+
+    active_theme = _preview_theme_for(selected_idx) if is_theme_step else theme_id
     attrs = init_theme_colors(active_theme, stdscr)
     applied_theme = active_theme
     preview_pending_until: float | None = None
     stdscr.timeout(-1)
 
     while True:
-        desired_theme = THEME_ORDER[selected_idx] if is_theme_step else None
+        desired_theme = _preview_theme_for(selected_idx) if is_theme_step else None
         if is_theme_step and preview_pending_until is not None:
             if time.monotonic() >= preview_pending_until:
                 if desired_theme != applied_theme:

@@ -43,8 +43,9 @@ def main(argv: list[str] | None = None) -> None:
         from settings import is_setup_completed, load_settings
         from settings_menu import run_settings_menu
         from setup_wizard import run_setup_wizard
-        from themes import reset_tty_palette
+        from themes import effective_theme_id, reset_tty_palette
         from tui_utils import clear_terminal
+        from updater import restart_app
     except ImportError as e:
         print(f"[botyaradm] Ошибка импорта: {e}", file=sys.stderr)
         print(
@@ -76,7 +77,8 @@ def main(argv: list[str] | None = None) -> None:
             user_settings = configured
             clear_term = bool(user_settings.get("clear_terminal", CLEAR_TERMINAL))
 
-        theme_id = str(user_settings.get("theme", DEFAULT_THEME))
+        # Тема с учётом расписания по времени (если включено).
+        theme_id = effective_theme_id(user_settings)
         ask_user_always = bool(user_settings.get("ask_user_always", False))
         require_password = bool(user_settings.get("require_password", False))
 
@@ -189,7 +191,22 @@ def main(argv: list[str] | None = None) -> None:
                     current_settings=user_settings,
                     available_sessions=all_sessions,
                 )
-                theme_id = str(user_settings.get("theme", DEFAULT_THEME))
+
+                # Автоперезапуск после успешного обновления (git pull изменил
+                # файлы). Служебный флаг не сохраняется в settings.json.
+                if user_settings.pop("__restart__", False):
+                    reset_tty_palette()
+                    if clear_term:
+                        clear_terminal()
+                    if not restart_app():
+                        print(
+                            "[botyaradm] Не удалось перезапуститься автоматически. "
+                            "Перезапусти botyaradm вручную для применения обновления.",
+                            file=sys.stderr,
+                        )
+                    return
+
+                theme_id = effective_theme_id(user_settings)
                 clear_term = bool(user_settings.get("clear_terminal", CLEAR_TERMINAL))
                 continue
 

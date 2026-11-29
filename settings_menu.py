@@ -12,6 +12,8 @@ settings_menu.py — Полноценное меню настроек botyaradm 
 import curses
 import locale
 import textwrap
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from ascii_art import (
@@ -40,12 +42,16 @@ from setup_wizard import _prompt_step
 from themes import (
     THEME_ORDER,
     THEMES,
+    build_random_theme_options,
     init_theme_colors,
     reset_tty_palette,
+    resolve_theme_spec,
+    theme_spec_name,
 )
 from tui_utils import (
     decode_escape_sequence,
     format_heading_pointer,
+    format_hour_label,
     format_pointer,
     safe_addstr,
     truncate,
@@ -62,6 +68,12 @@ def _draw_settings_box(
     show_borders: bool = True,
     pointer_style: str = ">>",
     show_hints: bool = True,
+    banner_left: str = " [ botyaradm // Настройки ]",
+    banner_right: str = "[w] ",
+    heading: str = "Настройки botyaradm",
+    subtitle: str = "   Изменения сохраняются сразу · Esc — вернуться в меню",
+    list_title_base: str = "Настройки",
+    hints: str | None = None,
 ) -> int:
     """Отрисовывает экран меню настроек. Возвращает число видимых строк."""
     stdscr.erase()
@@ -96,8 +108,6 @@ def _draw_settings_box(
     y = max(0, (max_y - total_h) // 2)
 
     # ─── 1. Шапка настроек ─────────────────────────────
-    banner_left = " [ botyaradm // Настройки ]"
-    banner_right = "[w] "
     gap_banner = max(1, inner_w - len(banner_left) - len(banner_right))
     banner_mid = (banner_left + (" " * gap_banner) + banner_right)[:inner_w]
     if show_borders:
@@ -121,23 +131,17 @@ def _draw_settings_box(
         stdscr,
         y,
         left + len(heading_ptr),
-        truncate("Настройки botyaradm", box_w - len(heading_ptr)),
+        truncate(heading, box_w - len(heading_ptr)),
         attrs["greeting"],
     )
     y += 1
-    safe_addstr(
-        stdscr,
-        y,
-        left,
-        truncate("   Изменения сохраняются сразу · Esc — вернуться в меню", box_w),
-        attrs["dim"],
-    )
+    safe_addstr(stdscr, y, left, truncate(subtitle, box_w), attrs["dim"])
     y += 2
 
     # ─── 3. Список настроек ────────────────────────────
     top_scroll = f" ^ +{scroll_offset} " if scroll_offset > 0 else ""
     if show_borders:
-        list_title = f"+-[ Настройки ({selected_idx + 1}/{len(rows)}) ]"
+        list_title = f"+-[ {list_title_base} ({selected_idx + 1}/{len(rows)}) ]"
         fill_top = max(0, box_w - len(list_title) - len(top_scroll) - 1)
         safe_addstr(
             stdscr,
@@ -147,7 +151,7 @@ def _draw_settings_box(
             attrs["border"],
         )
     else:
-        list_title = f"  Настройки ({selected_idx + 1}/{len(rows)})"
+        list_title = f"  {list_title_base} ({selected_idx + 1}/{len(rows)})"
         gap_top = max(1, box_w - len(list_title) - len(top_scroll))
         safe_addstr(
             stdscr,
@@ -236,10 +240,12 @@ def _draw_settings_box(
             safe_addstr(stdscr, y, left, "-" * box_w, attrs["dim"])
             y += 1
         if y < max_y:
-            hints = " [Up/Down,j/k] Выбор  [Enter] Изменить  [←/→] Перекл.  [Esc] Назад"
-            if box_w < 64:
-                hints = " [Up/Down] Выбор  [Enter] Изменить  [Esc] Назад"
-            safe_addstr(stdscr, y, left, truncate(hints, box_w), attrs["dim"])
+            hint_text = hints
+            if hint_text is None:
+                hint_text = " [Up/Down,j/k] Выбор  [Enter] Изменить  [←/→] Перекл.  [Esc] Назад"
+                if box_w < 64:
+                    hint_text = " [Up/Down] Выбор  [Enter] Изменить  [Esc] Назад"
+            safe_addstr(stdscr, y, left, truncate(hint_text, box_w), attrs["dim"])
 
     stdscr.refresh()
     return visible_items
@@ -483,11 +489,15 @@ def _git_update_screen(
     attrs: dict[str, int],
     show_borders: bool,
     pointer_style: str,
-) -> None:
+) -> bool:
     """
     Экран ручной проверки обновлений через `git pull`.
     Сетевой запрос выполняется только после входа на этот экран.
+
+    Возвращает True, если обновление изменило файлы и нужен автоперезапуск.
     """
+    restart_needed = False
+
     def _render(status_title: str, message: str, msg_attr: int, done: bool) -> None:
         stdscr.erase()
         max_y, max_x = stdscr.getmaxyx()
@@ -545,13 +555,12 @@ def _git_update_screen(
 
         if done:
             y += 1
-            safe_addstr(
-                stdscr,
-                y,
-                left,
-                truncate(" Нажми любую клавишу для возврата в настройки...", box_w),
-                attrs["dim"],
+            done_hint = (
+                " Нажми любую клавишу — botyaradm перезапустится..."
+                if restart_needed
+                else " Нажми любую клавишу для возврата в настройки..."
             )
+            safe_addstr(stdscr, y, left, truncate(done_hint, box_w), attrs["dim"])
 
         stdscr.refresh()
 
@@ -562,7 +571,8 @@ def _git_update_screen(
         done=False,
     )
 
-    ok, message = run_git_update()
+    ok, message, changed = run_git_update()
+    restart_needed = ok and changed
     _render(
         "Обновление завершено" if ok else "Не удалось обновиться",
         message,
@@ -583,7 +593,7 @@ def _git_update_screen(
             continue
         if key == 3:
             raise KeyboardInterrupt
-        return
+        return restart_needed
 
 
 def _ascii_style_screen(
@@ -849,6 +859,196 @@ def _custom_ascii_text_screen(
             pass
 
 
+def _theme_schedule_screen(
+    stdscr: "curses.window",
+    attrs: dict[str, int],
+    result: dict[str, Any],
+    apply_and_save: Callable[[], None],
+    show_borders: bool = True,
+    pointer_style: str = ">>",
+    show_hints: bool = True,
+) -> None:
+    """
+    Экран расписания тем по времени.
+
+    Список: переключатель «Вкл/Выкл», 24 часа (00:00…23:00 или 12ч с AM/PM)
+    и строка сброса. На каждом часе [Enter] открывает выбор темы с живым
+    предпросмотром (конкретная тема или «случайная», в т.ч. по семейству).
+    Изменения сохраняются сразу. [Esc/q] — назад в настройки.
+    """
+    base_theme = str(result.get("theme", DEFAULT_THEME))
+    selected_idx = 0
+    scroll_offset = 0
+    stdscr.timeout(-1)
+
+    def build_schedule_rows() -> list[dict[str, Any]]:
+        enabled = bool(result.get("theme_schedule_enabled", False))
+        schedule = result.get("theme_schedule", {})
+        time_fmt = str(result.get("time_format", TIME_FORMAT))
+        now_hour = datetime.now().hour
+        rows: list[dict[str, Any]] = [
+            {
+                "kind": "toggle",
+                "label": "Использовать расписание тем",
+                "value": "Да" if enabled else "Нет",
+                "enabled": True,
+            }
+        ]
+        for hour in range(24):
+            spec = schedule.get(str(hour), "")
+            label = format_hour_label(hour, time_fmt)
+            if hour == now_hour:
+                label += " · сейчас"
+            rows.append(
+                {
+                    "kind": "hour",
+                    "hour": hour,
+                    "label": label,
+                    "value": theme_spec_name(spec) if spec else "Основная тема",
+                    "enabled": True,
+                }
+            )
+        rows.append(
+            {
+                "kind": "clear",
+                "label": "Сбросить все часы",
+                "value": "Enter",
+                "enabled": True,
+            }
+        )
+        return rows
+
+    def pick_theme_for_hour(hour: int) -> None:
+        nonlocal attrs
+        schedule = result.setdefault("theme_schedule", {})
+        cur_spec = schedule.get(str(hour), "")
+        time_fmt = str(result.get("time_format", TIME_FORMAT))
+        hour_label = format_hour_label(hour, time_fmt)
+
+        # Пункты: «не задана» + случайные спецификации + все конкретные темы.
+        options: list[tuple[str, str, str]] = [
+            ("", "Не задана", "Использовать основную тему")
+        ]
+        options += build_random_theme_options()
+        options += [
+            (tid, THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
+        ]
+        specs = [opt[0] for opt in options]
+        items = [(opt[1], opt[2]) for opt in options]
+
+        # Для живого предпросмотра разрешаем каждую спецификацию в конкретную
+        # тему (случайные — детерминированно на текущий час).
+        now = datetime.now()
+        preview_ids = [
+            resolve_theme_spec(spec, now) if spec else base_theme for spec in specs
+        ]
+        init_idx = specs.index(cur_spec) if cur_spec in specs else 0
+
+        action, idx = _prompt_step(
+            stdscr=stdscr,
+            theme_id=base_theme,
+            step_label=f"Час {hour_label}",
+            title=f"Тема для {hour_label}:",
+            subtitle="Случайные темы меняются каждый час · стрелки — живой предпросмотр",
+            items=items,
+            initial_idx=init_idx,
+            is_theme_step=True,
+            can_go_back=True,
+            show_borders=show_borders,
+            pointer_style=pointer_style,
+            show_hints=show_hints,
+            preview_theme_ids=preview_ids,
+        )
+        if action == "ok":
+            chosen = specs[idx]
+            if chosen:
+                schedule[str(hour)] = chosen
+            else:
+                schedule.pop(str(hour), None)
+            apply_and_save()
+        # Возвращаем палитру основной темы для списка часов.
+        attrs = init_theme_colors(base_theme, stdscr)
+
+    while True:
+        rows = build_schedule_rows()
+        selected_idx = max(0, min(selected_idx, len(rows) - 1))
+        enabled = bool(result.get("theme_schedule_enabled", False))
+        schedule = result.get("theme_schedule", {})
+        assigned = len(schedule) if isinstance(schedule, dict) else 0
+
+        visible_items = _draw_settings_box(
+            stdscr=stdscr,
+            attrs=attrs,
+            rows=rows,
+            selected_idx=selected_idx,
+            scroll_offset=scroll_offset,
+            show_borders=show_borders,
+            pointer_style=pointer_style,
+            show_hints=show_hints,
+            banner_left=" [ botyaradm // Темы по времени ]",
+            banner_right="[Вкл] " if enabled else "[Выкл] ",
+            heading="Переключение тем по времени",
+            subtitle=f"   Enter на часе — выбрать тему · назначено часов: {assigned}/24",
+            list_title_base="Часы",
+            hints=" [Up/Down] Выбор  [Enter] Тема/Вкл  [Space] Вкл/Выкл  [Esc] Назад",
+        )
+
+        if selected_idx < scroll_offset:
+            scroll_offset = selected_idx
+        elif selected_idx >= scroll_offset + visible_items:
+            scroll_offset = max(0, selected_idx - visible_items + 1)
+
+        key = stdscr.getch()
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, -1)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+        if key in (ord("q"), ord("Q"), 27):
+            return
+
+        current = rows[selected_idx]
+        kind = current["kind"]
+
+        if key in (curses.KEY_ENTER, 10, 13):
+            if kind == "toggle":
+                result["theme_schedule_enabled"] = not enabled
+                apply_and_save()
+            elif kind == "clear":
+                result["theme_schedule"] = {}
+                apply_and_save()
+            elif kind == "hour":
+                pick_theme_for_hour(current["hour"])
+            continue
+
+        if key == ord(" "):
+            if kind == "toggle":
+                result["theme_schedule_enabled"] = not enabled
+                apply_and_save()
+            continue
+
+        if key in (curses.KEY_UP, ord("k"), ord("K")):
+            selected_idx = (selected_idx - 1) % len(rows)
+        elif key in (curses.KEY_DOWN, ord("j"), ord("J")):
+            selected_idx = (selected_idx + 1) % len(rows)
+        elif key in (curses.KEY_HOME, ord("g")):
+            selected_idx = 0
+        elif key in (curses.KEY_END, ord("G")):
+            selected_idx = len(rows) - 1
+        elif key == curses.KEY_PPAGE:
+            selected_idx = max(0, selected_idx - visible_items)
+        elif key == curses.KEY_NPAGE:
+            selected_idx = min(len(rows) - 1, selected_idx + visible_items)
+
+        if selected_idx < scroll_offset:
+            scroll_offset = selected_idx
+        elif selected_idx >= scroll_offset + visible_items:
+            scroll_offset = max(0, selected_idx - visible_items + 1)
+
+
 def _bool_label(value: bool) -> str:
     return "Да" if value else "Нет"
 
@@ -913,6 +1113,21 @@ def _settings_main(
                 "key": "theme",
                 "label": "Тема оформления",
                 "value": THEMES[theme_id].name if theme_id in THEMES else theme_id,
+                "enabled": True,
+            }
+        )
+        sched_enabled = bool(result.get("theme_schedule_enabled", False))
+        sched_map = result.get("theme_schedule", {})
+        sched_count = len(sched_map) if isinstance(sched_map, dict) else 0
+        if sched_enabled:
+            sched_value = f"Вкл · {sched_count} ч"
+        else:
+            sched_value = "Выкл"
+        rows.append(
+            {
+                "key": "theme_schedule",
+                "label": "Темы по времени (расписание)",
+                "value": sched_value,
                 "enabled": True,
             }
         )
@@ -1091,6 +1306,8 @@ def _settings_main(
         save_settings(result)
 
     while True:
+        if result.get("__restart__"):
+            return result
         rows = build_rows()
         selected_idx = max(0, min(selected_idx, len(rows) - 1))
         cur_borders = bool(result.get("show_borders", SHOW_BORDERS))
@@ -1138,6 +1355,11 @@ def _settings_main(
                 result[cur_key] = not bool(result.get(cur_key, False))
                 if cur_key == "ask_user_always" and result[cur_key] and result.get("default_user") not in users:
                     result["default_user"] = users[0]
+                apply_and_save()
+            elif cur_key == "theme_schedule":
+                result["theme_schedule_enabled"] = not bool(
+                    result.get("theme_schedule_enabled", False)
+                )
                 apply_and_save()
             elif cur_key == "time_format":
                 result["time_format"] = "12h" if result.get("time_format", TIME_FORMAT) == "24h" else "24h"
@@ -1263,6 +1485,20 @@ def _settings_main(
                 else:
                     attrs = init_theme_colors(prev_theme, stdscr)
                 return
+            if cur_key == "theme_schedule":
+                _theme_schedule_screen(
+                    stdscr=stdscr,
+                    attrs=attrs,
+                    result=result,
+                    apply_and_save=apply_and_save,
+                    show_borders=cur_borders,
+                    pointer_style=cur_pointer,
+                    show_hints=cur_hints,
+                )
+                # Расписание могло оставить палитру предпросмотра — возвращаем
+                # палитру основной темы для списка настроек.
+                attrs = init_theme_colors(str(result.get("theme", DEFAULT_THEME)), stdscr)
+                return
             if cur_key == "default_user":
                 cur_def = str(result.get("default_user", users[0]))
                 init_idx = users.index(cur_def) if cur_def in users else 0
@@ -1284,12 +1520,17 @@ def _settings_main(
                     apply_and_save()
                 return
             if cur_key == "git_update":
-                _git_update_screen(
+                restart_needed = _git_update_screen(
                     stdscr=stdscr,
                     attrs=attrs,
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                 )
+                if restart_needed:
+                    # Служебный флаг: main.py перезапустит процесс после выхода
+                    # из curses. В settings.json не сохраняется (нормализация
+                    # оставляет только известные ключи).
+                    result["__restart__"] = True
                 return
             if cur_key == "reset_defaults":
                 defaults = default_settings()

@@ -12,8 +12,10 @@ themes.py — Коллекция цветовых тем оформления д
 import atexit
 import curses
 import os
+import random
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 
 _KDGETMODE = 0x4B3B
 _KD_TEXT_MODES = (0x00, 0x02, 0x03)  # KD_TEXT, KD_TEXT0, KD_TEXT1
@@ -1616,6 +1618,212 @@ _THEMES_LIST: list[Theme] = [
 
 THEMES: dict[str, Theme] = {theme.id: theme for theme in _THEMES_LIST}
 THEME_ORDER: list[str] = [theme.id for theme in _THEMES_LIST]
+
+
+# ─── Светлые / тёмные темы и семейства ─────────────────
+# Светлые темы — это темы с явно заданным светлым фоном окна (window_bg_256).
+LIGHT_THEME_IDS: tuple[str, ...] = tuple(
+    tid for tid in THEME_ORDER if THEMES[tid].window_bg_256 >= 0
+)
+DARK_THEME_IDS: tuple[str, ...] = tuple(
+    tid for tid in THEME_ORDER if THEMES[tid].window_bg_256 < 0
+)
+
+# Семейства тем (id семейства → список тем). Только семейства из 2+ тем:
+# «случайная семейства» имеет смысл, когда есть из чего выбирать.
+THEME_FAMILIES: dict[str, tuple[str, ...]] = {
+    "ayu": ("ayu_dark", "ayu_mirage", "ayu_light"),
+    "gruvbox": ("gruvbox_dark", "gruvbox_material", "gruvbox_dark_hard", "gruvbox_light"),
+    "catppuccin": ("catppuccin_mocha", "catppuccin_macchiato", "catppuccin_frappe", "catppuccin_latte"),
+    "tokyo_night": ("tokyo_night", "tokyo_night_storm"),
+    "one": ("one_dark", "one_light"),
+    "solarized": ("solarized_dark", "solarized_light"),
+    "kanagawa": ("kanagawa", "kanagawa_dragon"),
+    "rose_pine": ("rose_pine", "rose_pine_dawn"),
+}
+
+THEME_FAMILY_NAMES: dict[str, str] = {
+    "ayu": "Ayu",
+    "gruvbox": "Gruvbox",
+    "catppuccin": "Catppuccin",
+    "tokyo_night": "Tokyo Night",
+    "one": "One",
+    "solarized": "Solarized",
+    "kanagawa": "Kanagawa",
+    "rose_pine": "Rosé Pine",
+}
+
+
+def is_light_theme(theme_id: str) -> bool:
+    """True, если тема светлая (имеет светлый фон окна)."""
+    return theme_id in LIGHT_THEME_IDS
+
+
+# ─── Спецификации тем (конкретная тема или «случайная») ─
+# Спецификация (spec) — строка, которую можно сохранить в расписании:
+#   ""                          — не задана (используется основная тема)
+#   "<theme_id>"                — конкретная тема, напр. "catppuccin_mocha"
+#   "random"                    — случайная из всех тем
+#   "random_light"              — случайная только из светлых
+#   "random_dark"               — случайная только из тёмных
+#   "random_family:<fam>"       — случайная из семейства (напр. catppuccin)
+#   "random_family_light:<fam>" — случайная светлая из семейства
+#   "random_family_dark:<fam>"  — случайная тёмная из семейства
+RANDOM_ANY = "random"
+RANDOM_LIGHT = "random_light"
+RANDOM_DARK = "random_dark"
+_FAMILY_PREFIX = "random_family:"
+_FAMILY_LIGHT_PREFIX = "random_family_light:"
+_FAMILY_DARK_PREFIX = "random_family_dark:"
+
+
+def _family_pool(family: str, variant: str) -> list[str]:
+    """Список тем семейства для варианта any/light/dark (может быть пустым)."""
+    members = THEME_FAMILIES.get(family, ())
+    if variant == "light":
+        return [tid for tid in members if tid in LIGHT_THEME_IDS]
+    if variant == "dark":
+        return [tid for tid in members if tid in DARK_THEME_IDS]
+    return list(members)
+
+
+def random_spec_pool(spec: str) -> list[str] | None:
+    """
+    Возвращает список тем-кандидатов для случайной спецификации.
+    Если spec — не случайная спецификация, возвращает None.
+    Для неизвестного семейства возвращает пустой список.
+    """
+    if spec == RANDOM_ANY:
+        return list(THEME_ORDER)
+    if spec == RANDOM_LIGHT:
+        return list(LIGHT_THEME_IDS)
+    if spec == RANDOM_DARK:
+        return list(DARK_THEME_IDS)
+    for prefix, variant in (
+        (_FAMILY_LIGHT_PREFIX, "light"),
+        (_FAMILY_DARK_PREFIX, "dark"),
+        (_FAMILY_PREFIX, "any"),
+    ):
+        if spec.startswith(prefix):
+            return _family_pool(spec[len(prefix):], variant)
+    return None
+
+
+def is_valid_theme_spec(spec: str) -> bool:
+    """True для конкретной темы или корректной случайной спецификации."""
+    if not isinstance(spec, str) or not spec:
+        return False
+    if spec in THEMES:
+        return True
+    pool = random_spec_pool(spec)
+    return pool is not None and len(pool) > 0
+
+
+def theme_spec_name(spec: str) -> str:
+    """Короткое отображаемое имя спецификации темы (для строк меню)."""
+    if not spec:
+        return "Основная тема"
+    if spec in THEMES:
+        return THEMES[spec].name
+    if spec == RANDOM_ANY:
+        return "Случайная тема"
+    if spec == RANDOM_LIGHT:
+        return "Случайная (светлая)"
+    if spec == RANDOM_DARK:
+        return "Случайная (тёмная)"
+    for prefix, template in (
+        (_FAMILY_LIGHT_PREFIX, "Случайная светлая: {}"),
+        (_FAMILY_DARK_PREFIX, "Случайная тёмная: {}"),
+        (_FAMILY_PREFIX, "Случайная: {}"),
+    ):
+        if spec.startswith(prefix):
+            fam = spec[len(prefix):]
+            return template.format(THEME_FAMILY_NAMES.get(fam, fam))
+    return spec
+
+
+def build_random_theme_options() -> list[tuple[str, str, str]]:
+    """
+    Список случайных спецификаций для меню выбора: (spec, имя, описание).
+    Варианты семейства light/dark добавляются, только если в семействе
+    действительно есть светлые/тёмные темы.
+    """
+    options: list[tuple[str, str, str]] = [
+        (RANDOM_ANY, "Случайная тема", f"Любая из {len(THEME_ORDER)} тем · каждый час новая"),
+        (RANDOM_LIGHT, "Случайная (только светлые)", f"Из {len(LIGHT_THEME_IDS)} светлых тем"),
+        (RANDOM_DARK, "Случайная (только тёмные)", f"Из {len(DARK_THEME_IDS)} тёмных тем"),
+    ]
+    for family, members in THEME_FAMILIES.items():
+        fname = THEME_FAMILY_NAMES.get(family, family)
+        options.append((
+            _FAMILY_PREFIX + family,
+            f"Случайная: {fname}",
+            f"Любая из {len(members)} тем семейства {fname}",
+        ))
+        light = _family_pool(family, "light")
+        if light:
+            options.append((
+                _FAMILY_LIGHT_PREFIX + family,
+                f"Случайная светлая: {fname}",
+                f"Светлые темы семейства {fname}",
+            ))
+        dark = _family_pool(family, "dark")
+        if dark:
+            options.append((
+                _FAMILY_DARK_PREFIX + family,
+                f"Случайная тёмная: {fname}",
+                f"Тёмные темы семейства {fname}",
+            ))
+    return options
+
+
+def resolve_theme_spec(spec: str, now: datetime | None = None) -> str:
+    """
+    Разрешает спецификацию в конкретный theme_id.
+
+    Случайные спецификации выбирают тему детерминированно по сиду
+    «текущая дата + час + спецификация»: в течение часа тема стабильна
+    (меню перерисовывается каждую секунду), а с новым часом/днём меняется.
+    """
+    if spec in THEMES:
+        return spec
+    pool = random_spec_pool(spec)
+    if not pool:
+        return "botyaradm_classic"
+    now = now if now is not None else datetime.now()
+    seed = f"{now:%Y-%m-%d}|{now.hour}|{spec}"
+    return random.Random(seed).choice(sorted(pool))
+
+
+def get_scheduled_theme_id(
+    settings: dict,
+    now: datetime | None = None,
+) -> str | None:
+    """
+    Возвращает theme_id из расписания по текущему часу.
+    None — если расписание выключено или для этого часа тема не задана.
+    """
+    if not settings.get("theme_schedule_enabled", False):
+        return None
+    schedule = settings.get("theme_schedule") or {}
+    if not isinstance(schedule, dict):
+        return None
+    now = now if now is not None else datetime.now()
+    spec = schedule.get(str(now.hour))
+    if not spec or not isinstance(spec, str):
+        return None
+    return resolve_theme_spec(spec, now)
+
+
+def effective_theme_id(settings: dict, now: datetime | None = None) -> str:
+    """
+    Итоговая тема интерфейса: тема из расписания для текущего часа,
+    либо основная тема из настроек.
+    """
+    scheduled = get_scheduled_theme_id(settings, now)
+    if scheduled:
+        return scheduled
+    return str(settings.get("theme") or "botyaradm_classic")
 
 
 def _x256_to_rgb(color: int) -> tuple[int, int, int]:

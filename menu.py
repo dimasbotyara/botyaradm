@@ -38,7 +38,7 @@ from config import (
 )
 from detector import get_session_type
 from greetings import get_greeting
-from themes import init_theme_colors, reset_tty_palette
+from themes import effective_theme_id, init_theme_colors, reset_tty_palette
 from tui_utils import (
     ASCII_LOGO,
     decode_escape_sequence,
@@ -902,6 +902,7 @@ def _curses_main(
 
     stdscr.keypad(True)
     attrs = init_theme_colors(theme_id, stdscr)
+    applied_theme = theme_id
 
     selected_idx, default_result = _find_default_index(sessions, last_used_exec)
     scroll_offset = 0
@@ -916,6 +917,13 @@ def _curses_main(
     stdscr.timeout(timeout_ms)
 
     while True:
+        # Расписание тем: при смене часа (или включении расписания) тема
+        # переприменяется прямо в открытом меню, без перезапуска.
+        desired_theme = effective_theme_id(cfg) if cfg else theme_id
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
         remaining = max(0.0, deadline - time.monotonic()) if countdown_active else 0.0
         if countdown_active and remaining <= 0.0:
             return default_result
