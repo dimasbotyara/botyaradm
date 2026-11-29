@@ -42,9 +42,10 @@ from setup_wizard import _prompt_step
 from themes import (
     THEME_ORDER,
     THEMES,
-    build_random_theme_options,
+    build_theme_picker_options,
     init_theme_colors,
     reset_tty_palette,
+    resolve_schedule_for_hour,
     resolve_theme_spec,
     theme_spec_name,
 )
@@ -904,7 +905,7 @@ def _theme_schedule_screen(
                     "kind": "hour",
                     "hour": hour,
                     "label": label,
-                    "value": theme_spec_name(spec) if spec else "Основная тема",
+                    "value": theme_spec_name(spec),
                     "enabled": True,
                 }
             )
@@ -925,22 +926,24 @@ def _theme_schedule_screen(
         time_fmt = str(result.get("time_format", TIME_FORMAT))
         hour_label = format_hour_label(hour, time_fmt)
 
-        # Пункты: «не задана» + случайные спецификации + все конкретные темы.
-        options: list[tuple[str, str, str]] = [
-            ("", "Не задана", "Использовать основную тему")
-        ]
-        options += build_random_theme_options()
-        options += [
-            (tid, THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
-        ]
+        # Пункты: «Без изменений» + случайные режимы + все конкретные темы.
+        options = build_theme_picker_options(include_unset=True)
         specs = [opt[0] for opt in options]
         items = [(opt[1], opt[2]) for opt in options]
 
-        # Для живого предпросмотра разрешаем каждую спецификацию в конкретную
-        # тему (случайные — детерминированно на текущий час).
+        # Живой предпросмотр: случайные темы разрешаем с привязкой к редактиру-
+        # емому часу, а «Без изменений» показываем как тему, унаследованную от
+        # предыдущего назначенного часа (без учёта назначения этого часа).
         now = datetime.now()
+        anchor = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        base_resolved = resolve_theme_spec(base_theme, now)
+        inherit_schedule = {k: v for k, v in schedule.items() if k != str(hour)}
+        inherit_preview = resolve_schedule_for_hour(
+            inherit_schedule, hour, now, fallback=base_resolved
+        )
         preview_ids = [
-            resolve_theme_spec(spec, now) if spec else base_theme for spec in specs
+            (inherit_preview if spec == "" else resolve_theme_spec(spec, anchor))
+            for spec in specs
         ]
         init_idx = specs.index(cur_spec) if cur_spec in specs else 0
 
@@ -1112,7 +1115,7 @@ def _settings_main(
             {
                 "key": "theme",
                 "label": "Тема оформления",
-                "value": THEMES[theme_id].name if theme_id in THEMES else theme_id,
+                "value": theme_spec_name(theme_id),
                 "enabled": True,
             }
         )
@@ -1458,18 +1461,18 @@ def _settings_main(
                 return
             if cur_key == "theme":
                 prev_theme = str(result.get("theme", DEFAULT_THEME))
-                theme_items = [
-                    (THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
-                ]
-                init_idx = (
-                    THEME_ORDER.index(prev_theme) if prev_theme in THEME_ORDER else 0
-                )
+                # Случайные режимы + все конкретные темы (как и в расписании).
+                options = build_theme_picker_options(include_unset=False)
+                specs = [opt[0] for opt in options]
+                theme_items = [(opt[1], opt[2]) for opt in options]
+                preview_ids = [resolve_theme_spec(spec) for spec in specs]
+                init_idx = specs.index(prev_theme) if prev_theme in specs else 0
                 action, idx = _prompt_step(
                     stdscr=stdscr,
                     theme_id=prev_theme,
                     step_label="Тема",
                     title="Выбери тему оформления:",
-                    subtitle="Листай стрелками — цвета меняются в реальном времени!",
+                    subtitle="Случайные темы + 39 тем · стрелки — живой предпросмотр!",
                     items=theme_items,
                     initial_idx=init_idx,
                     is_theme_step=True,
@@ -1477,9 +1480,10 @@ def _settings_main(
                     show_borders=cur_borders,
                     pointer_style=cur_pointer,
                     show_hints=cur_hints,
+                    preview_theme_ids=preview_ids,
                 )
                 if action == "ok":
-                    result["theme"] = THEME_ORDER[idx]
+                    result["theme"] = specs[idx]
                     attrs = init_theme_colors(result["theme"], stdscr)
                     apply_and_save()
                 else:

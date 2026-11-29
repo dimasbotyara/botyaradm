@@ -1722,7 +1722,7 @@ def is_valid_theme_spec(spec: str) -> bool:
 def theme_spec_name(spec: str) -> str:
     """Короткое отображаемое имя спецификации темы (для строк меню)."""
     if not spec:
-        return "Основная тема"
+        return "Без изменений"
     if spec in THEMES:
         return THEMES[spec].name
     if spec == RANDOM_ANY:
@@ -1795,13 +1795,41 @@ def resolve_theme_spec(spec: str, now: datetime | None = None) -> str:
     return random.Random(seed).choice(sorted(pool))
 
 
+def resolve_schedule_for_hour(
+    schedule: dict,
+    hour: int,
+    now: datetime | None = None,
+    fallback: str | None = None,
+) -> str | None:
+    """
+    Разрешает тему для часа `hour` по расписанию с наследованием.
+
+    Час без назначения («Без изменений») берёт тему ближайшего предыдущего
+    назначенного часа (по кругу через полночь: 0 → 23 → 22 → …). Случайная
+    тема разрешается с привязкой к часу назначения, поэтому унаследованный
+    час показывает ровно ту же тему, что и исходный час, а не новую случайную.
+
+    fallback — тема, если ни один час не назначен (обычно основная тема).
+    """
+    now = now if now is not None else datetime.now()
+    if isinstance(schedule, dict) and schedule:
+        for offset in range(24):
+            h = (hour - offset) % 24
+            spec = schedule.get(str(h))
+            if spec and isinstance(spec, str) and is_valid_theme_spec(spec):
+                anchor = now.replace(hour=h, minute=0, second=0, microsecond=0)
+                return resolve_theme_spec(spec, anchor)
+    return fallback
+
+
 def get_scheduled_theme_id(
     settings: dict,
     now: datetime | None = None,
 ) -> str | None:
     """
-    Возвращает theme_id из расписания по текущему часу.
-    None — если расписание выключено или для этого часа тема не задана.
+    Возвращает theme_id из расписания для текущего часа (с наследованием
+    от предыдущего назначенного часа). None — если расписание выключено
+    или ни один час не назначен.
     """
     if not settings.get("theme_schedule_enabled", False):
         return None
@@ -1809,21 +1837,37 @@ def get_scheduled_theme_id(
     if not isinstance(schedule, dict):
         return None
     now = now if now is not None else datetime.now()
-    spec = schedule.get(str(now.hour))
-    if not spec or not isinstance(spec, str):
-        return None
-    return resolve_theme_spec(spec, now)
+    return resolve_schedule_for_hour(schedule, now.hour, now, fallback=None)
 
 
 def effective_theme_id(settings: dict, now: datetime | None = None) -> str:
     """
     Итоговая тема интерфейса: тема из расписания для текущего часа,
-    либо основная тема из настроек.
+    либо основная тема из настроек (тоже разрешается, если она случайная).
     """
     scheduled = get_scheduled_theme_id(settings, now)
     if scheduled:
         return scheduled
-    return str(settings.get("theme") or "botyaradm_classic")
+    base = str(settings.get("theme") or "botyaradm_classic")
+    return resolve_theme_spec(base, now)
+
+
+def build_theme_picker_options(include_unset: bool = False) -> list[tuple[str, str, str]]:
+    """
+    Единый список пунктов для выбора темы: (spec, имя, описание).
+
+    Сначала случайные режимы, затем все конкретные темы. Используется и в
+    выборе основной темы оформления, и в расписании по часам. Если
+    include_unset=True — добавляет пункт «Без изменений» (для расписания).
+    """
+    options: list[tuple[str, str, str]] = []
+    if include_unset:
+        options.append(("", "Без изменений", "Оставить тему предыдущего часа"))
+    options += build_random_theme_options()
+    options += [
+        (tid, THEMES[tid].name, THEMES[tid].description) for tid in THEME_ORDER
+    ]
+    return options
 
 
 def _x256_to_rgb(color: int) -> tuple[int, int, int]:
@@ -1964,9 +2008,17 @@ atexit.register(reset_tty_palette)
 
 
 def get_theme(theme_id: str | None) -> Theme:
-    """Возвращает тему по ID или тему по умолчанию."""
+    """
+    Возвращает тему по ID или тему по умолчанию.
+
+    Если передана случайная спецификация (напр. "random" или
+    "random_family:catppuccin"), разрешает её в конкретную тему на текущий
+    час — это позволяет использовать случайные темы как основную тему.
+    """
     if theme_id and theme_id in THEMES:
         return THEMES[theme_id]
+    if theme_id and random_spec_pool(theme_id) is not None:
+        return THEMES[resolve_theme_spec(theme_id)]
     return THEMES["botyaradm_classic"]
 
 

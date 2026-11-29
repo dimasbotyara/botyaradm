@@ -26,7 +26,7 @@ It runs directly on **system Python** with **zero third-party dependencies** —
   - **Live theme preview**: browse all 39 themes with instant live recoloring.
 - ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, theme schedule, user handling, default user and the password prompt in one list — no wizard steps, changes apply and save instantly.
 - 🕐 **Time-of-Day Theme Schedule** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode). Press `Enter` on any hour to pick a theme with live preview. The theme switches live in the open menu when a new hour begins.
-- 🎲 **Random Themes** — the schedule offers "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. A random theme stays stable within the hour and changes with each new hour/day.
+- 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. Available both in the main theme picker and in the hourly schedule. A random theme stays stable within the hour and changes with each new hour/day.
 - 🔄 **Auto-Restart After Update** — the `git pull` update check in Settings automatically restarts botyaradm when an update actually changed files, applying the new code with no manual steps.
 - 🕰️ **Proper 12h Clock** — the clock shows a correct `AM`/`PM` suffix in any locale (previously the suffix vanished in the Russian `ru_RU.UTF-8` locale due to `strftime("%p")` behavior).
 - 🧹 **Clean Terminal Before & After** — clears the terminal before starting the TUI and cleanly clears it upon exiting or launching a session.
@@ -256,7 +256,7 @@ botyaradm can automatically switch the color theme depending on the hour of day.
    - press `Enter` on any hour to choose the theme for that hour;
    - the last row clears all hours.
 4. The theme picker offers:
-   - **"Not set"** — use the base theme;
+   - **"Без изменений" (No change)** — keep the previous hour's theme (the default);
    - **random modes**: "Random theme", "Random (light only)", "Random (dark only)";
    - **random family themes**: "Random: Catppuccin", "Random light: Gruvbox", "Random dark: Ayu", etc.;
    - any of the 39 concrete themes.
@@ -264,8 +264,10 @@ botyaradm can automatically switch the color theme depending on the hour of day.
 Every choice has a live color preview as you scroll with the arrow keys.
 
 Notes:
-- If no theme is assigned for the current hour, the base theme from Settings is used.
+- **"No change" inherits cyclically**: an unassigned hour takes the theme of the nearest previous assigned hour (wrapping past midnight: `0 → 23 → 22 → …`). For example, set `08:00 = Catppuccin Latte` and `20:00 = Catppuccin Mocha` and you get light Latte from 08:00 to 19:00 and dark Mocha from 20:00 to 07:00. If no hour is assigned at all, the base theme from Settings is used.
+- An inherited hour shows exactly the same theme as its source: a random theme is resolved against the assigned hour, so "No change" does not re-roll a new random theme.
 - A random theme is chosen deterministically from a "date + hour" seed, so it stays stable within the hour (the menu does not flicker between themes) and changes with each new hour or day.
+- The base theme (**"Тема оформления"**) can also be random — all random modes are available in its picker, just like in the schedule.
 - The schedule applies live: leave the main menu open and the interface recolors automatically when an assigned hour begins.
 - Schedule settings are stored in `~/.config/botyaradm/settings.json` (`theme_schedule_enabled` and `theme_schedule`).
 
