@@ -499,9 +499,16 @@ if [ -n "$CALLING_USER" ] && [ "$CALLING_USER" != "root" ]; then
 fi
 
 chown -R "$GREETD_USER":"$GREETD_GROUP" "$STATE_DIR"
-chmod 755 "$STATE_DIR"
-ok "$(msg "Настроена директория состояния $STATE_DIR (пользователь: $GREETD_USER)" \
-          "Configured state directory $STATE_DIR (user: $GREETD_USER)")"
+# Права 0777 (без sticky-бита!) + 0666 на конфиги позволяют и пользователю greeter,
+# и обычному пользователю (при запуске команды `botyaradm` из TTY) работать
+# с ЕДИНЫМ общим конфигом /var/lib/botyaradm без раздвоения настроек!
+chmod 0777 "$STATE_DIR"
+for cfg_file in "$STATE_DIR/settings.json" "$STATE_DIR/history.json" "$STATE_DIR/.last_boot_id"; do
+    [ -f "$cfg_file" ] && chmod 0666 "$cfg_file" 2>/dev/null || true
+done
+[ -f "$STATE_DIR/previous_dm" ] && chown root:root "$STATE_DIR/previous_dm" && chmod 0644 "$STATE_DIR/previous_dm" || true
+ok "$(msg "Настроена единая директория конфигов $STATE_DIR (для greetd и TTY)" \
+          "Configured unified config directory $STATE_DIR (shared by greetd & TTY)")"
 
 # ─── Шаг 6: Запись /etc/greetd/config.toml (с бэкапом) ───────────────────────
 mkdir -p "$(dirname "$GREETD_CONFIG")"
@@ -582,12 +589,14 @@ fi
 echo ""
 if [ "$UI_LANG" = "en" ]; then
     echo "${C_BOLD}${C_GREEN}🎉 Installation complete!${C_RESET}"
+    echo "  • Unified config directory:     ${STATE_DIR}"
     echo "  • Reboot your computer to launch botyaradm via greetd on tty${VT_NUM}."
     echo "  • Clicking 'Logout' in your DE/WM will return straight to botyaradm (without auto-launch timeout)."
-    echo "  • Re-run setup wizard anytime:  sudo -u ${GREETD_USER} ${PYTHON_BIN} ${INSTALL_DIR}/main.py --setup"
+    echo "  • Re-run setup wizard anytime:  botyaradm --setup"
     echo "  • Uninstall anytime:            botyaradm --uninstall"
 else
     echo "${C_BOLD}${C_GREEN}🎉 Установка успешно завершена!${C_RESET}"
+    echo "  • Единая папка конфигов: ${STATE_DIR} (общая и для greetd, и для команды botyaradm в TTY)."
     echo "  • Перезагрузи компьютер — на tty${VT_NUM} запустится botyaradm через greetd."
     echo "  • При нажатии «Выход» (Logout) в любой DE/WM управление вернётся в botyaradm (без автовыбора по таймеру)."
     echo "  • Удалить botyaradm и вернуть прошлый DM можно в любой момент командой:"

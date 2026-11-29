@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 
 
+SYSTEM_STATE_DIR = Path("/var/lib/botyaradm")
+
+
 def _is_writable_target(target: Path) -> bool:
     """Проверяет, можно ли создать/записать директорию target."""
     probe = target
@@ -21,22 +24,25 @@ def _is_writable_target(target: Path) -> bool:
 
 def _resolve_botyaradm_dir() -> Path:
     """
-    Определяет рабочую директорию настроек и истории botyaradm.
+    Определяет единую рабочую директорию настроек и истории botyaradm:
       1. Переменная окружения BOTYARADM_CONFIG_DIR (явное переопределение).
-      2. В режиме greetd — /var/lib/botyaradm (если доступна на запись),
-         иначе ~/.config/botyaradm пользователя greeter, иначе /tmp/botyaradm-<uid>.
-      3. Обычный режим — ~/.config/botyaradm.
+      2. Системная директория /var/lib/botyaradm (если существует и доступна) —
+         единый конфиг и для greetd, и для ручного запуска команды `botyaradm`
+         из TTY, и для системного сервиса (без раздвоения настроек!).
+      3. В режиме greetd без /var/lib/botyaradm — домашняя папка greeter
+         (если доступна на запись), иначе /tmp/botyaradm-<uid>.
+      4. Локальная пользовательская установка — ~/.config/botyaradm.
     """
     env_override = os.environ.get("BOTYARADM_CONFIG_DIR", "").strip()
     if env_override:
         return Path(env_override).expanduser()
 
+    if SYSTEM_STATE_DIR.is_dir() and os.access(SYSTEM_STATE_DIR, os.R_OK | os.X_OK):
+        if os.access(SYSTEM_STATE_DIR, os.W_OK) or (SYSTEM_STATE_DIR / "settings.json").is_file():
+            return SYSTEM_STATE_DIR
+
     in_greetd = bool(os.environ.get("GREETD_SOCK")) or ("--greetd" in sys.argv[1:])
     if in_greetd:
-        system_state_dir = Path("/var/lib/botyaradm")
-        if system_state_dir.is_dir() and os.access(system_state_dir, os.W_OK | os.X_OK):
-            return system_state_dir
-
         home_cfg = Path.home() / ".config" / "botyaradm"
         if _is_writable_target(home_cfg):
             return home_cfg
@@ -58,6 +64,41 @@ SETTINGS_FILE = BOTYARADM_DIR / "settings.json"
 
 # Маркер запуска сессии в рамках текущей загрузки ядра (boot_id)
 BOOT_MARKER_FILE = BOTYARADM_DIR / ".last_boot_id"
+
+
+def atomic_write_text(target: Path, content: str) -> bool:
+    """
+    Атомарно записывает текстовый файл через уникальный временный файл и rename().
+    Для общей директории /var/lib/botyaradm выставляет права 0666, чтобы и
+    пользователь greeter, и обычный пользователь в TTY работали с единым конфигом
+    без ошибок прав (в том числе при sysctl fs.protected_regular=2).
+    """
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+
+    tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    is_shared = (target.parent == SYSTEM_STATE_DIR) or (BOTYARADM_DIR == SYSTEM_STATE_DIR)
+    try:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        tmp_path.write_text(content, encoding="utf-8")
+        if is_shared:
+            try:
+                tmp_path.chmod(0o666)
+            except OSError:
+                pass
+        tmp_path.replace(target)
+        return True
+    except OSError:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        return False
 
 # ─── Пользователь ─────────────────────────────────────
 USERNAME = "dimasbotyara"

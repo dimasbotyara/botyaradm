@@ -105,8 +105,8 @@ def _detect_uninstall_lang(args: list[str]) -> str:
             if val in ("ru", "en"):
                 return val
 
-    # Пробуем прочитать сохранённый язык из settings.json
-    candidates: list[Path] = []
+    # Пробуем прочитать сохранённый язык из settings.json (сначала единый /var/lib/botyaradm)
+    candidates: list[Path] = [Path("/var/lib/botyaradm/settings.json")]
     sudo_user = os.environ.get("SUDO_USER", "").strip()
     if sudo_user:
         try:
@@ -116,7 +116,6 @@ def _detect_uninstall_lang(args: list[str]) -> str:
         except KeyError:
             pass
     candidates.append(Path.home() / ".config" / "botyaradm" / "settings.json")
-    candidates.append(Path("/var/lib/botyaradm/settings.json"))
 
     for cfg_path in candidates:
         try:
