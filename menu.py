@@ -465,7 +465,7 @@ def _password_prompt_main(
             safe_addstr(stdscr, 0, 0, tr("pwd_short"), attrs["greeting"])
             stdscr.refresh()
         else:
-            box_w = min(64, max_x - 2)
+            box_w = min(74, max_x - 2)
             inner_w = box_w - 2
             left = max(1, (max_x - box_w) // 2)
 
