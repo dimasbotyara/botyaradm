@@ -176,7 +176,13 @@ def main(argv: list[str] | None = None) -> None:
         print("botyaradm 1.0")
         return
     if "--check" in args:
-        print("botyaradm: Python/curses available; terminal:", "TTY" if sys.stdin.isatty() else "not a TTY")
+        try:
+            import curses
+            curses_available = True
+        except ImportError:
+            curses_available = False
+        tty_available = sys.stdin.isatty() and sys.stdout.isatty()
+        print(f"botyaradm: curses={'available' if curses_available else 'unavailable'}; terminal={'TTY' if tty_available else 'not a TTY'}")
         return
 
     # ─── Защита: не запускаемся внутри графической сессии ───
