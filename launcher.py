@@ -18,6 +18,12 @@ from pathlib import Path
 
 from config import TTY_OPTION_EXEC
 from detector import get_session_type
+from greetd_ipc import (
+    GreetdAuthSession,
+    GreetdError,
+    build_greetd_session_command,
+    mark_session_launched_this_boot,
+)
 from history import record_launch
 from i18n import tr
 from themes import reset_tty_palette
@@ -197,13 +203,73 @@ def execute_power_action(action: str) -> tuple[bool, str]:
     return True, ""
 
 
+def launch_greetd(
+    auth_session: GreetdAuthSession,
+    exec_cmd: str,
+    display_name: str,
+    username: str,
+) -> tuple[bool, str]:
+    """
+    Запускает выбранную сессию (Wayland / X11 / TTY) через демон greetd.
+
+    Возвращает (True, ""), если команда успешно передана в greetd (после чего
+    botyaradm должен завершиться с кодом 0, уступая VT запускаемой сессии),
+    либо (False, сообщение_об_ошибке).
+    """
+    try:
+        cmd, env = build_greetd_session_command(exec_cmd, username)
+    except GreetdError as exc:
+        if exc.error_type == "x11_missing_startx":
+            return False, tr("greetd_no_startx")
+        return False, exc.description
+
+    if exec_cmd != TTY_OPTION_EXEC:
+        record_launch(exec_cmd, display_name)
+
+    mark_session_launched_this_boot()
+
+    try:
+        resp = auth_session.client.start_session(cmd, env)
+        # Совместимость со старыми версиями greetd без поля env
+        if (
+            resp.get("type") == "error"
+            and "env" in str(resp.get("description", "")).lower()
+        ):
+            env_prefix = " ".join(
+                f"{k}={shlex.quote(v)}"
+                for item in env
+                for k, _, v in [item.partition("=")]
+                if k
+            )
+            wrapped_cmd = (
+                ["/bin/sh", "-lc", f"{env_prefix} exec " + " ".join(shlex.quote(p) for p in cmd)]
+                if env_prefix
+                else cmd
+            )
+            resp = auth_session.client.request({"type": "start_session", "cmd": wrapped_cmd})
+    except GreetdError as exc:
+        auth_session.cancel()
+        return False, exc.description
+
+    if resp.get("type") != "success":
+        detail = str(resp.get("description") or tr("greetd_start_failed"))
+        auth_session.cancel()
+        return False, detail
+
+    auth_session.mark_started()
+    auth_session.client.close()
+    reset_tty_palette()
+    clear_terminal()
+    return True, ""
+
+
 def launch(
     exec_cmd: str,
     display_name: str,
     username: str | None = None,
 ) -> None:
     """
-    Главная функция запуска.
+    Главная функция запуска (автономный режим без greetd).
 
     Определяет тип сессии и запускает соответствующим образом.
     Записывает выбор в историю перед запуском.
@@ -213,6 +279,7 @@ def launch(
         return
 
     record_launch(exec_cmd, display_name)
+    mark_session_launched_this_boot()
 
     session_type = get_session_type(exec_cmd)
 

@@ -418,8 +418,10 @@ def _password_prompt_main(
     theme_id: str,
     verify_fn: Callable[[str, str], bool],
     user_settings: dict[str, Any] | None = None,
+    echo_input: bool = False,
+    prompt_label: str | None = None,
 ) -> bool:
-    """Экран ввода системного пароля с маскировкой звёздочками."""
+    """Экран ввода системного пароля с маскировкой звёздочками (или видимым вводом для 2FA)."""
     cfg = user_settings or {}
     if "language" in cfg:
         set_language(cfg.get("language"))
@@ -502,11 +504,18 @@ def _password_prompt_main(
                 safe_addstr(stdscr, y, left, f"  {tr('pwd_box_title')}", attrs["dim"])
             y += 1
 
-            prompt_prefix = tr("pwd_prompt")
+            prompt_prefix = f"  {prompt_label.rstrip()}: " if prompt_label else tr("pwd_prompt")
             max_stars = max(4, inner_w - len(prompt_prefix) - 2)
-            masked = "*" * min(len(password), max_stars)
-            if len(password) > max_stars:
-                masked = "..." + masked[3:]
+            if echo_input:
+                masked = (
+                    ("..." + password[-(max_stars - 3):])
+                    if len(password) > max_stars and max_stars > 3
+                    else password[:max_stars]
+                )
+            else:
+                masked = "*" * min(len(password), max_stars)
+                if len(password) > max_stars:
+                    masked = "..." + masked[3:]
 
             if show_borders:
                 safe_addstr(stdscr, y, left, "|", attrs["border"])
@@ -621,6 +630,8 @@ def show_password_prompt(
     theme_id: str,
     verify_fn: Callable[[str, str], bool],
     user_settings: dict[str, Any] | None = None,
+    echo_input: bool = False,
+    prompt_label: str | None = None,
 ) -> bool:
     """Показывает окно ввода пароля. Возвращает True при успешной проверке."""
     try:
@@ -628,7 +639,15 @@ def show_password_prompt(
     except locale.Error:
         pass
 
-    return _run_curses(_password_prompt_main, username, theme_id, verify_fn, user_settings)
+    return _run_curses(
+        _password_prompt_main,
+        username,
+        theme_id,
+        verify_fn,
+        user_settings,
+        echo_input,
+        prompt_label,
+    )
 
 
 # ─── 3. Главное меню выбора DE/WM ─────────────────────
@@ -647,6 +666,7 @@ def _draw_ui(
     remaining_sec: float,
     countdown_cancelled_msg: bool,
     user_settings: dict[str, Any] | None = None,
+    error_msg: str = "",
 ) -> int:
     """
     Отрисовывает весь TUI-интерфейс главного меню.
@@ -696,7 +716,7 @@ def _draw_ui(
     logo_h = (len(logo_lines) + (2 if show_borders else 0)) if show_logo else 1
     status_h = 1 if show_status else 0
     greeting_h = len(greeting_lines)
-    countdown_h = 2 if (countdown_active or countdown_cancelled_msg) else 0
+    countdown_h = 2 if (countdown_active or countdown_cancelled_msg or error_msg) else 0
     footer_h = (2 if (show_borders and max_y >= 16) else 1) if cfg_show_hints else 0
     menu_borders_h = 2
     spacers_h = 2
@@ -886,6 +906,15 @@ def _draw_ui(
             attrs["dim"],
         )
         y += 1
+    elif error_msg:
+        safe_addstr(
+            stdscr,
+            y,
+            left,
+            truncate(f" [!] {error_msg}", box_w),
+            attrs["error"],
+        )
+        y += 2
     elif countdown_cancelled_msg:
         safe_addstr(
             stdscr,
@@ -922,6 +951,7 @@ def _curses_main(
     theme_id: str,
     user_settings: dict[str, Any] | None = None,
     allow_autostart: bool = True,
+    error_msg: str = "",
 ) -> tuple[str, str] | None:
     """Основной цикл интерактивного curses-меню."""
     cfg = user_settings or {}
@@ -945,7 +975,13 @@ def _curses_main(
     selected_idx, default_result = _find_default_index(sessions, last_used_exec)
     scroll_offset = 0
 
-    countdown_active = allow_autostart and default_result is not None and auto_timeout > 0
+    active_error = error_msg
+    countdown_active = (
+        allow_autostart
+        and not active_error
+        and default_result is not None
+        and auto_timeout > 0
+    )
     countdown_cancelled_msg = False
     deadline = time.monotonic() + auto_timeout if countdown_active else 0.0
 
@@ -979,6 +1015,7 @@ def _curses_main(
             remaining_sec=remaining,
             countdown_cancelled_msg=countdown_cancelled_msg,
             user_settings=cfg,
+            error_msg=active_error,
         )
 
         if selected_idx < scroll_offset:
@@ -998,6 +1035,8 @@ def _curses_main(
             key = decode_escape_sequence(stdscr, timeout_ms)
             if key == curses.ERR:
                 continue
+
+        active_error = ""
 
         # Любая реальная клавиша отменяет таймер автозапуска
         if countdown_active:
@@ -1051,6 +1090,7 @@ def show_menu(
     theme_id: str = DEFAULT_THEME,
     user_settings: dict[str, Any] | None = None,
     allow_autostart: bool = True,
+    error_msg: str = "",
 ) -> tuple[str, str] | None:
     """
     Показывает интерактивное curses-меню и возвращает выбор пользователя.
@@ -1078,6 +1118,7 @@ def show_menu(
         theme_id,
         user_settings,
         allow_autostart,
+        error_msg,
     )
 
 

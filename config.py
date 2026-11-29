@@ -3,17 +3,61 @@ config.py — Константы, пути, цвета.
 Все настройки проекта собраны здесь.
 """
 
+import os
+import sys
 from pathlib import Path
+
+
+def _is_writable_target(target: Path) -> bool:
+    """Проверяет, можно ли создать/записать директорию target."""
+    probe = target
+    while not probe.exists():
+        parent = probe.parent
+        if parent == probe:
+            return False
+        probe = parent
+    return os.access(probe, os.W_OK | os.X_OK)
+
+
+def _resolve_botyaradm_dir() -> Path:
+    """
+    Определяет рабочую директорию настроек и истории botyaradm.
+      1. Переменная окружения BOTYARADM_CONFIG_DIR (явное переопределение).
+      2. В режиме greetd — /var/lib/botyaradm (если доступна на запись),
+         иначе ~/.config/botyaradm пользователя greeter, иначе /tmp/botyaradm-<uid>.
+      3. Обычный режим — ~/.config/botyaradm.
+    """
+    env_override = os.environ.get("BOTYARADM_CONFIG_DIR", "").strip()
+    if env_override:
+        return Path(env_override).expanduser()
+
+    in_greetd = bool(os.environ.get("GREETD_SOCK")) or ("--greetd" in sys.argv[1:])
+    if in_greetd:
+        system_state_dir = Path("/var/lib/botyaradm")
+        if system_state_dir.is_dir() and os.access(system_state_dir, os.W_OK | os.X_OK):
+            return system_state_dir
+
+        home_cfg = Path.home() / ".config" / "botyaradm"
+        if _is_writable_target(home_cfg):
+            return home_cfg
+
+        return Path(f"/tmp/botyaradm-{os.getuid()}")
+
+    return Path.home() / ".config" / "botyaradm"
+
 
 # ─── Пути ──────────────────────────────────────────────
 # Корень конфигурации botyaradm
-BOTYARADM_DIR = Path.home() / ".config" / "botyaradm"
+BOTYARADM_DIR = _resolve_botyaradm_dir()
 
 # Файл истории запусков
 HISTORY_FILE = BOTYARADM_DIR / "history.json"
 
 # Файл пользовательских настроек (setup wizard)
 SETTINGS_FILE = BOTYARADM_DIR / "settings.json"
+
+# Маркер запуска сессии в рамках текущей загрузки ядра (boot_id)
+BOOT_MARKER_FILE = BOTYARADM_DIR / ".last_boot_id"
 
 # ─── Пользователь ─────────────────────────────────────
 USERNAME = "dimasbotyara"
