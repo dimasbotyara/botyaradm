@@ -52,6 +52,13 @@ def _create_xinitrc(exec_cmd: str, username: str | None = None) -> Path:
 # Сгенерировано botyaradm — не редактируйте вручную!
 # Этот файл перезаписывается при каждом запуске.
 
+if [ -d /etc/X11/xinit/xinitrc.d ]; then
+    for f in /etc/X11/xinit/xinitrc.d/?*.sh; do
+        [ -x "$f" ] && . "$f"
+    done
+    unset f
+fi
+
 # Загружаем стандартные ресурсы X
 if [ -f "$HOME/.Xresources" ]; then
     xrdb -merge "$HOME/.Xresources"
@@ -242,8 +249,8 @@ def launch_greetd(
                 if k
             )
             wrapped_cmd = (
-                ["/bin/sh", "-lc", f"{env_prefix} exec " + " ".join(shlex.quote(p) for p in cmd)]
-                if env_prefix
+                [f"/usr/bin/env {env_prefix} {cmd[0]}"]
+                if env_prefix and cmd
                 else cmd
             )
             resp = auth_session.client.request({"type": "start_session", "cmd": wrapped_cmd})

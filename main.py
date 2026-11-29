@@ -123,10 +123,12 @@ def main(argv: list[str] | None = None) -> None:
         if force_wizard or not is_setup_completed():
             configured = run_setup_wizard(users, user_settings)
             if configured is None:
-                clear_terminal()
-                return
-            user_settings = configured
-            set_language(user_settings.get("language"))
+                if greetd_session is None:
+                    clear_terminal()
+                    return
+            else:
+                user_settings = configured
+                set_language(user_settings.get("language"))
 
         # ─── Шаг 2: Обнаружение DE/WM ───
         all_sessions = detect_sessions()
@@ -195,6 +197,9 @@ def main(argv: list[str] | None = None) -> None:
                     user_settings=user_settings,
                 )
                 if chosen_user is None:
+                    if greetd_session is not None:
+                        is_first_menu_show = False
+                        continue
                     clear_terminal()
                     return
                 selected_user = chosen_user
@@ -238,11 +243,8 @@ def main(argv: list[str] | None = None) -> None:
                     )
                     if not authenticated:
                         greetd_session.cancel()
-                        if len(users) > 1 and ask_user_always:
-                            is_first_menu_show = False
-                            continue
-                        clear_terminal()
-                        return
+                        is_first_menu_show = False
+                        continue
 
                 auth_cancelled = False
                 while greetd_session.state in ("prompt_secret", "prompt_visible"):
@@ -278,11 +280,8 @@ def main(argv: list[str] | None = None) -> None:
                         break
 
                 if auth_cancelled:
-                    if len(users) > 1 and ask_user_always:
-                        is_first_menu_show = False
-                        continue
-                    clear_terminal()
-                    return
+                    is_first_menu_show = False
+                    continue
             elif require_password:
                 theme_id = effective_theme_id(user_settings)
                 authenticated = show_password_prompt(
@@ -323,6 +322,8 @@ def main(argv: list[str] | None = None) -> None:
                 if result is None:
                     if greetd_session is not None:
                         greetd_session.cancel()
+                        reauthenticate_needed = True
+                        break
                     clear_terminal()
                     return
 

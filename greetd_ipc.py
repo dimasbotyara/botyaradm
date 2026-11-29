@@ -22,9 +22,11 @@ from pathlib import Path
 from typing import Any
 
 from config import BOOT_MARKER_FILE, TTY_OPTION_EXEC, atomic_write_text
-from detector import get_session_type
+from detector import get_session_desktop_env, get_session_type
 
 _BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+_NOLOGIN_SHELLS = frozenset({"nologin", "false", "sync", "halt", "shutdown"})
+_XSESSION_WRAPPER = Path(__file__).resolve().parent / "xsession-wrapper.sh"
 
 
 def is_greetd_mode(args: list[str] | None = None) -> bool:
@@ -334,7 +336,11 @@ def _resolve_user_shell(username: str) -> str:
     """Определяет интерактивную оболочку пользователя для входа в TTY."""
     try:
         shell = pwd.getpwnam(username).pw_shell
-        if shell and Path(shell).is_file():
+        if (
+            shell
+            and Path(shell).is_file()
+            and Path(shell).name not in _NOLOGIN_SHELLS
+        ):
             return shell
     except KeyError:
         pass
@@ -351,23 +357,33 @@ def build_greetd_session_command(
     """
     Формирует (cmd, env) для передачи в greetd `start_session`.
 
+    ВАЖНО (особенность демона greetd):
+    `greetd` НЕ вызывает execvp(cmd[0], cmd) напрямую — в `session/worker.rs`
+    он склеивает массив через пробел (`cmd.join(" ")`) и выполняет:
+      /bin/sh -c "[ -f /etc/profile ] && . /etc/profile;
+                  [ -f $HOME/.profile ] && . $HOME/.profile;
+                  exec <cmd.join(' ')>"
+    Поэтому `cmd` ВСЕГДА должен быть списком ровно из одного корректно
+    экранированного shell-выражения (аналогично tuigreet и agreety).
+
     Поддерживает:
       - TTY (__tty__): интерактивный login-shell выбранного пользователя
-      - Wayland: `/bin/sh -lc 'exec ...'` с `XDG_SESSION_TYPE=wayland`
-      - X11: генерация `~/.xinitrc.botyaradm` от имени целевого пользователя
-             и запуск `exec startx "$XINITRC"` с `XDG_SESSION_TYPE=x11`
+      - Wayland: прямой `exec <exec_cmd>` с XDG-переменными окружения
+      - X11: запуск `xsession-wrapper.sh <exec_cmd>` (создаёт ~/.xinitrc.botyaradm,
+             подгружает xinitrc.d / .Xresources / .xprofile и делает exec startx)
     """
     if exec_cmd == TTY_OPTION_EXEC:
         user_shell = _resolve_user_shell(username)
-        return ([user_shell, "-l"], ["XDG_SESSION_TYPE=tty"])
+        return (
+            [f"{shlex.quote(user_shell)} -l"],
+            ["XDG_SESSION_TYPE=tty"],
+        )
 
     session_type = get_session_type(exec_cmd)
+    desktop_env = get_session_desktop_env(exec_cmd, session_type)
 
     if session_type == "wayland":
-        return (
-            ["/bin/sh", "-lc", f"exec {exec_cmd}"],
-            ["XDG_SESSION_TYPE=wayland"],
-        )
+        return ([exec_cmd], desktop_env)
 
     # X11-сессия: создаём ~/.xinitrc.botyaradm уже от имени пользователя сессии
     # (так как greeter не имеет прав записи в /home/<username>).
@@ -377,10 +393,22 @@ def build_greetd_session_command(
             error_type="x11_missing_startx",
         )
 
+    if _XSESSION_WRAPPER.is_file():
+        return (
+            [f"/bin/sh {shlex.quote(str(_XSESSION_WRAPPER))} {shlex.quote(exec_cmd)}"],
+            desktop_env,
+        )
+
     xinitrc_content = (
         "#!/bin/sh\n"
         "# Сгенерировано botyaradm (greetd) — не редактируйте вручную!\n"
         "# Этот файл перезаписывается при каждом запуске.\n\n"
+        "if [ -d /etc/X11/xinit/xinitrc.d ]; then\n"
+        "    for f in /etc/X11/xinit/xinitrc.d/?*.sh; do\n"
+        '        [ -x "$f" ] && . "$f"\n'
+        "    done\n"
+        "    unset f\n"
+        "fi\n\n"
         'if [ -f "$HOME/.Xresources" ]; then\n'
         '    xrdb -merge "$HOME/.Xresources"\n'
         "fi\n\n"
@@ -396,6 +424,6 @@ def build_greetd_session_command(
         'exec startx "$XINITRC"'
     )
     return (
-        ["/bin/sh", "-lc", x11_script],
-        ["XDG_SESSION_TYPE=x11"],
+        [f"/bin/sh -c {shlex.quote(x11_script)}"],
+        desktop_env,
     )

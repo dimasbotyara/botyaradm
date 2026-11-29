@@ -441,6 +441,7 @@ fi
 
 chmod 755 "$INSTALL_DIR"
 [ -f "$INSTALL_DIR/fallback.sh" ] && chmod 755 "$INSTALL_DIR/fallback.sh"
+[ -f "$INSTALL_DIR/xsession-wrapper.sh" ] && chmod 755 "$INSTALL_DIR/xsession-wrapper.sh"
 [ -f "$INSTALL_DIR/greetd-install.sh" ] && chmod 755 "$INSTALL_DIR/greetd-install.sh"
 ok "$(msg "Файлы botyaradm готовы в $INSTALL_DIR" "botyaradm installed in $INSTALL_DIR")"
 
