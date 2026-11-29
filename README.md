@@ -46,6 +46,7 @@ It runs directly on **system Python** with **zero third-party dependencies** —
   - **X11**: generates `~/.xinitrc.botyaradm` (loading `~/.Xresources` and `~/.xprofile` without touching your `~/.xinitrc`) and starts Xorg via `startx`.
   - **Wayland**: exports `XDG_SESSION_TYPE=wayland` and executes the compositor in a clean login shell environment.
   - **TTY**: opens the user's interactive login shell (under `greetd`) or drops cleanly back into your shell.
+- 🔤 **Crisp Cyrillic TTY Font Guide** — a dedicated section below on picking and installing a beautiful Cyrillic-capable console font (**Terminus**) on Arch, Fedora, Debian/Ubuntu, openSUSE, Void, Alpine, Gentoo, ALT and NixOS, with `/etc/vconsole.conf`, Debian's `console-setup`, size tips for HiDPI, and a troubleshooting table.
 - 🛡️ **Built-in Bash Emergency Fallback** — includes [`fallback.sh`](fallback.sh) with zero Python dependencies in case Python fails to start.
 
 ---
@@ -416,6 +417,315 @@ Common journal entries:
 | `Import error: No module named 'curses'` | reinstall Python with the `curses` module |
 | `x11_missing_startx` / `startx: command not found` | install `xorg-xinit` (`xinit`), see "Requirements" |
 | `greeter exited without creating a session` + `start-limit-hit` | reinstall the drop-ins: `sudo /opt/botyaradm/greetd-install.sh` |
+
+---
+
+## 🔤 A Good Cyrillic-Capable TTY Font (featuring Terminus)
+
+`botyaradm` runs directly on the **Linux console** (`tty1`…`tty6`), so how good it looks depends entirely on the **kernel console font**. The default `VGA8x16` baked into the kernel is small and chunky, and it may not contain Cyrillic at all — instead of `Привет` you get `?????` or mojibake. On top of that, our TUI draws its boxes with `╭ ─ │ ╮` (U+2500…), and the font has to provide those glyphs.
+
+The best choice for a TTY is **[Terminus](https://terminus-font.sourceforge.net/)** 🖋️: a bitmap font (pixel-perfect, no antialiasing — exactly what a console wants), monospaced, designed for 8+ hours of daily screen work, and it ships **Cyrillic** (Windows-1251, ISO-8859-5, KOI8-R/U, PT154) plus the **box-drawing** glyphs `┌─┐│└┘╭╮` that `botyaradm`'s UI is built on.
+
+---
+
+### 1. How to Read Terminus File Names 🏷️
+
+| Part of the name | Meaning | Examples |
+| --- | --- | --- |
+| `ter-v16n` | "raw" upstream build: `ter-<charset><size><style>` | `ter-v16n`, `ter-v24b`, `ter-v32n` |
+| `n` / `b` / `v` | normal / bold / "VGA-bold" (14 and 16 px only) | `ter-v16n` → `ter-v16b` |
+| Number after the letter | glyph height in pixels: 12, 14, 16, 18, 20, 22, 24, 28, 32 | `16` for Full HD, `24`–`32` for HiDPI |
+| Charset letter | `v` — "all in one" (~110 code pages **including Cyrillic**); the rest are narrow sets (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). We need **`v`** | `ter-v16n` |
+| `CyrSlav-Terminus16.psf.gz` | the **Debian/Ubuntu** variant (built by the `console-setup` package), charset `CyrSlav` | `CyrSlav-Terminus16.psf.gz` |
+
+> 💡 Terminus glyph boxes are 8 px wide and n px tall (e.g. 8×16), so the "size" in the name is the `FONTSIZE` height in your console config. If lines no longer fit on screen, pick a smaller font: `ter-v14n` instead of `ter-v16n`.
+
+---
+
+### 2. Where Console Fonts Live 📂
+
+| Distribution | Font directory | Example file |
+| --- | --- | --- |
+| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Debian / Ubuntu / Mint / Pop!_OS / Alpine / Gentoo** | `/usr/share/consolefonts` | `CyrSlav-Terminus16.psf.gz` |
+| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+
+A catch-all search if the directory differs:
+
+```bash
+find /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts /usr/share/consolefonts \
+     -iname '*ter*' -o -iname '*terminus*' 2>/dev/null | sort
+```
+
+---
+
+### 3. Installing Terminus per Distro 📦
+
+The console tools (`setfont`, `showconsolefont`) live in the **`kbd`** package — install it together with the font.
+
+| Distribution | Install command |
+| --- | --- |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS / Garuda** | `sudo pacman -S terminus-font kbd` |
+| **Debian 12+ / Ubuntu 22.04+ / Mint / Pop!_OS** | `sudo apt install kbd console-setup` — Terminus fonts already ship inside `console-setup-linux` (`CyrSlav-Terminus16.psf.gz`) |
+| **Fedora / RHEL 9+ / Rocky / AlmaLinux** | `sudo dnf install terminus-fonts-console kbd` |
+| **openSUSE (Tumbleweed / Leap)** | `sudo zypper install terminus-bitmap-fonts kbd` |
+| **Void Linux** | `sudo xbps-install -S terminus-font kbd` |
+| **Alpine Linux** | `sudo apk add font-terminus kbd` |
+| **Gentoo** | `sudo emerge media-fonts/terminus-font sys-apps/kbd` |
+| **ALT Linux** | `sudo apt-get update && sudo apt-get install fonts-console-terminus kbd` |
+| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16n";` (see below) |
+| **From source** | see the block below ⬇️ |
+
+<details>
+<summary>🛠️ Building Terminus from source (if your distro has no package)</summary>
+
+```bash
+wget https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49.1/terminus-font-4.49.1.tar.gz
+tar xf terminus-font-4.49.1.tar.gz && cd terminus-font-4.49.1
+
+# set --psfdir to the directory for your distro from the table above
+./configure --prefix=/usr --psfdir=/usr/share/kbd/consolefonts
+make -j"$(nproc)"
+sudo make install fontdir
+```
+
+You end up with `ter-v*.psfu.gz` files — these already embed the Unicode table (important for a UTF-8 console).
+</details>
+
+Verify the font landed and take a look at it:
+
+```bash
+# switch to a real console first: Ctrl+Alt+F2 (log in as your user)
+find /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts /usr/share/consolefonts \
+     -iname 'ter-*16*.psf*' -o -iname '*Terminus16*' 2>/dev/null
+showconsolefont            # glyph table of the currently loaded font
+```
+
+---
+
+### 4. Trying a Font "Right Now" 👀
+
+⚠️ Every command in this section must be run on a **real TTY** (`Ctrl+Alt+F2`), not in a terminal inside X/Wayland — otherwise you get `Couldn't get a file descriptor referring to the console`.
+
+```bash
+# temporary (until reboot / until you reset it)
+sudo setfont ter-v16n                  # Arch, Fedora, Void, ALT, openSUSE...
+sudo setfont CyrSlav-Terminus16.psf.gz # Debian / Ubuntu / Alpine / Gentoo
+
+# HiDPI (4K) — bigger
+sudo setfont ter-v32n
+
+# "double" the current font (glyphs up to 16×16 only — a quick size check)
+sudo setfont -d
+
+# back to the default font
+sudo setfont
+
+# show the glyph table of the current font again
+showconsolefont
+```
+
+What it looks like in a Russian locale after `setfont ter-v16n`:
+
+```text
+╭──────────────────────────── botyaradm ────────────────────────────╮
+│  Привет, бро!  Select a session:  [Wayland]  [X11]  [TTY]         │
+│  → Hyprland                                                       │
+╰───────────────────────────────────────────────────────────────────╯
+```
+
+If you see `?`, diamonds or garbage instead of the boxes or Cyrillic — jump to the [troubleshooting table](#-troubleshooting-font-not-applied-or-cyrillic-turned-into-garbage) at the end.
+
+---
+
+### 5. Making It Permanent via `/etc/vconsole.conf` (systemd) ⚙️
+
+This is the "canonical" way for **Arch, Fedora, openSUSE, Void (systemd), ALT, NixOS**, and also for Debian/Ubuntu when you use `kbd` instead of `console-setup`.
+
+`/etc/vconsole.conf` is read by **`systemd-vconsole-setup.service`** on every boot; it calls `loadkeys` for the keymap and `setfont` for the font, switches the console to **UTF-8** by itself, and picks up the Unicode table from `.psfu` files.
+
+```ini
+# /etc/vconsole.conf
+KEYMAP=ru
+FONT=ter-v16n
+# FONT_MAP=                 # translation map for legacy 8-bit encodings — usually not needed
+# FONT_UNIMAP=              # a custom Unicode map if the font has none built in
+```
+
+🔹 **How to specify `FONT`:**
+
+- **short name** (`ter-v16n`) — `setfont` looks the file up in your distro's font directory (see table in section 2);
+- **full path** (`/usr/share/kbd/consolefonts/ter-v16n.psfu.gz`) — the most reliable option and **required** when the font lives outside the standard directory or your distro can't find it.
+
+🔹 **If your password contains Latin letters**, don't lock `KEYMAP=ru`: you'd be typing it blind. Either keep `KEYMAP=us` (switch layout inside the session) or add a toggle:
+
+```ini
+KEYMAP=us
+KEYMAP_TOGGLE=ru
+```
+
+🔹 **Apply without rebooting:**
+
+```bash
+# re-reads /etc/vconsole.conf and applies font + keymap to all consoles
+sudo systemctl restart systemd-vconsole-setup.service
+
+# make sure the service is happy
+systemctl status systemd-vconsole-setup.service
+localectl status          # shows VC Keymap / X11 Layout
+```
+
+> ⚠️ On **Arch Linux**, `/etc/vconsole.conf` is often generated by `localectl` (`sudo localectl set-keymap ru`), which **rewrites the whole file**. Edit `vconsole.conf` by hand — or set everything through `localectl` so your `FONT` isn't lost.
+
+🔹 **Early boot (Arch):** to get Terminus already in the initramfs (no small-text flash and no font "jump"), add the hook to `/etc/mkinitcpio.conf`:
+
+```bash
+# /etc/mkinitcpio.conf
+HOOKS=(base udev autodetect keyboard keymap consolefont modconf block filesystems fsck)
+```
+
+and rebuild: `sudo mkinitcpio -P`. The initramfs font comes from the same `FONT=` in `vconsole.conf`.
+
+🔹 **Kernel before userspace:** if Terminus is built into your kernel (some distros do this), enable it with the `fbcon=font:TER16x32` boot parameter (or `fbcon=font:VGA8x16` if the big font gets in the way).
+
+---
+
+### 6. Debian / Ubuntu: `console-setup` instead of `vconsole.conf` 🐧
+
+On Debian and Ubuntu the `systemd-vconsole` component is **deliberately not enabled**: the console is configured by the **`console-setup`** package via `setupcon`. Creating `/etc/vconsole.conf` alone may be ignored (or only partially applied).
+
+**Option A — the native way (recommended for Debian/Ubuntu/Mint/Pop!_OS):**
+
+```bash
+sudo apt install console-setup console-setup-linux kbd
+sudo nano /etc/default/console-setup
+```
+
+```ini
+# /etc/default/console-setup
+ACTIVE_CONSOLES="/dev/tty[1-6]"
+CHARMAP="UTF-8"
+CODESET="CyrSlav"      # Cyrillic (Slavic); for "all in one" use Uni2 / Uni3 / FullCyrSlav
+FONTFACE="Terminus"    # or TerminusBold for a bolder look
+FONTSIZE="16"          # 14 | 16 | 18x10 | 20x10 | 22x11 | 24x12 | 28x14 | 32x16
+```
+
+```bash
+sudo setupcon                  # apply immediately on the current console
+sudo update-initramfs -u       # so the font also applies at the early boot stage
+```
+
+Or do the same interactively: `sudo dpkg-reconfigure console-setup` → *Encoding: UTF-8* → *Character set: Cyrillic — Slavic languages* → *Font: Terminus* → *Size*.
+
+> 💡 `setupcon` caches a ready-to-load font with the Unicode table in `/etc/console-setup/cached_*.psf.gz`. You can load that file manually, too: `sudo setfont /etc/console-setup/cached_CyrSlav-Terminus16.psf.gz`.
+
+**Option B — the `systemd` way (`/etc/vconsole.conf`):**
+
+```bash
+sudo apt install kbd
+sudo tee /etc/vconsole.conf >/dev/null <<'EOF'
+KEYMAP=us
+FONT=/usr/share/consolefonts/CyrSlav-Terminus16.psf.gz
+EOF
+
+# keep console-setup from overwriting the font
+sudo systemctl disable console-setup.service
+sudo systemctl restart systemd-vconsole-setup.service
+```
+
+On Debian, use an **absolute path** to the font — the `systemd` service is much more reliable with a full path than with short names.
+
+---
+
+### 7. Non-systemd Distros: OpenRC, runit, NixOS 🧩
+
+| System | Where to configure | Commands |
+| --- | --- | --- |
+| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n.psf.gz"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
+| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (for UTF-8: `unicode="YES"` in `/etc/rc.conf`) |
+| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16n"` (looked up in `/usr/share/kbd/consolefonts`), then `sudo reboot` |
+| **NixOS** | `/etc/nixos/configuration.nix` | see below ⬇️ |
+
+```nix
+# /etc/nixos/configuration.nix
+{
+  console = {
+    earlySetup = true;                                   # font from the very beginning of boot
+    font = "ter-v16n";                                   # name inside the terminus_font package
+    packages = [ pkgs.terminus_font ];                   # where the .psfu.gz comes from
+    keyMap = "us";
+  };
+  # If the short name isn't picked up, use the full path:
+  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16n.psf.gz";
+}
+```
+
+```bash
+sudo nixos-rebuild switch
+systemctl status systemd-vconsole-setup   # should be active (exited) with no errors
+```
+
+---
+
+### 8. Picking a Size for Your Monitor 📐
+
+| Screen resolution | Diagonal class | Recommended font | Columns × rows (approx.) |
+| --- | --- | --- | --- |
+| 1366×768 / 1600×900 | 13–15" | `ter-v16n` | ~170×48 |
+| 1920×1080 | 21–24" | `ter-v16n` / `ter-v18n` | ~240×67 |
+| 1920×1080 | 15" laptop | `ter-v24n` (or `setfont -d`) | ~160×45 |
+| 2560×1440 | 27" | `ter-v28n` | ~320×51 |
+| 3840×2160 (4K) | 27"+ | `ter-v32n` | ~480×67 |
+
+`botyaradm` is designed for classic **80×24** as well as big screens — boxes and the logo adapt. But if space is tight, set `SHOW_ASCII_LOGO = False` in `config.py` (or turn the logo off in Settings `w`): a large font plus the logo may not fit into 24 rows.
+
+---
+
+### 9. Final Checklist ✅
+
+```bash
+# 1. The font is installed and visible
+ls /usr/share/kbd/consolefonts/ter-* /usr/share/consolefonts/*Terminus* 2>/dev/null | head
+
+# 2. The console is in UTF-8 (otherwise Cyrillic and box drawing won't render)
+localectl status | grep -i 'VC Keymap\|System Locale'
+echo $LANG                            # expect ru_RU.UTF-8 or en_US.UTF-8
+sudo kbd_mode -u                      # force UTF-8 console mode (kbd)
+
+# 3. The font service is alive (systemd)
+systemctl status systemd-vconsole-setup.service
+
+# 4. After a reboot, confirm the font is the one you picked
+showconsolefont
+```
+
+Don't forget the locale for the Russian interface (`botyaradm` uses it too):
+
+```bash
+# Debian / Ubuntu
+sudo locale-gen ru_RU.UTF-8
+# Arch / Fedora / openSUSE — uncomment ru_RU.UTF-8 in /etc/locale.gen, then run
+sudo locale-gen
+```
+
+---
+
+### 10. Troubleshooting: Font Not Applied or Cyrillic Turned into Garbage 🔧
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `setfont: failed to read font` / `No such file or directory` | wrong directory or name (Debian ≠ Arch) | `find /usr/share /usr/lib -name '*ter-*'`; try the full path |
+| `Couldn't get a file descriptor referring to the console` | ran it from a terminal inside X/Wayland | switch to `Ctrl+Alt+F2` and retry |
+| The font applied but is back to the old one after reboot | the setting was session-only | `FONT=` in `/etc/vconsole.conf`, `consolefont` in OpenRC, `FONT=` in `/etc/rc.conf`, etc. |
+| `vconsole.conf` "does nothing" on Debian | the console is configured by `console-setup` | configure `/etc/default/console-setup` + `sudo setupcon` |
+| `?????` / diamonds instead of Cyrillic | console isn't in UTF-8 **or** the font has no Unicode table | `sudo kbd_mode -u`; use `ter-v*.psfu.gz` (upstream) or `CODESET="CyrSlav"/"Uni*"` (Debian) |
+| Cyrillic is fine but `╭─╮` boxes became `+ - |` | an 8-bit charset was picked (`ter-c*`, `ter-k*`) | use the **`v`** charset (`ter-v16n`): it includes box drawing U+2500… |
+| Garbage bytes in the logo/greeting | locale isn't UTF-8 | `LANG=ru_RU.UTF-8`, `locale-gen`, `localectl set-locale` |
+| The font works but is too small | high-resolution screen | `setfont -d`, or `ter-v24n`…`ter-v32n` |
+| `FONT` disappeared after `localectl set-keymap` | `localectl` rewrote `vconsole.conf` | put the `FONT=` line back (or manage the font along with `localectl` and `mkinitcpio`) |
+| Bottom lines get cut off | font too large for this resolution | use a smaller size (`ter-v14n`) or disable the ASCII logo in Settings |
 
 ---
 

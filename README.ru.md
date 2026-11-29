@@ -46,6 +46,7 @@
   - **X11**: создаёт `~/.xinitrc.botyaradm` (подгружая `~/.Xresources` и `~/.xprofile`, не трогая ваш `~/.xinitrc`) и передаёт управление через `startx`.
   - **Wayland**: выставляет `XDG_SESSION_TYPE=wayland` и запускает композитор с чистым login-окружением.
   - **TTY**: запускает интерактивную оболочку пользователя (в режиме `greetd`) или аккуратно возвращает управление в shell.
+- 🔤 **Гайд по чёткому шрифту в TTY с кириллицей** — отдельный раздел ниже: как подобрать и установить красивый консольный шрифт с кириллицей (**Terminus**) на Arch, Fedora, Debian/Ubuntu, openSUSE, Void, Alpine, Gentoo, ALT и NixOS, с настройкой `/etc/vconsole.conf`, `console-setup` в Debian, подсказками по размеру для HiDPI и таблицей решения проблем.
 - 🛡️ **Аварийный Bash-режим** — в комплекте есть [`fallback.sh`](fallback.sh) без зависимости от Python на случай сбоя.
 
 ---
@@ -415,6 +416,315 @@ sudo /opt/botyaradm/greetd-install.sh
 | `Ошибка импорта: No module named 'curses'` | переустановить Python с модулем `curses` |
 | `x11_missing_startx` / `startx: command not found` | поставить `xorg-xinit` (`xinit`), см. раздел «Требования» |
 | `greeter exited without creating a session` + `start-limit-hit` | переустановить drop-in'ы: `sudo /opt/botyaradm/greetd-install.sh` |
+
+---
+
+## 🔤 Хороший шрифт в TTY с поддержкой кириллицы (на примере Terminus)
+
+`botyaradm` работает прямо в **Linux-консоли** (`tty1`…`tty6`), поэтому качество картинки целиком зависит от **консольного шрифта ядра**. Стандартный `VGA8x16`, вшитый в ядро, выглядит мелко и «жирно», а кириллицы в нём может не быть вовсе — вместо `Привет` вы увидите `?????` или «кракозябры». А ещё наш TUI рисует рамки символами `╭ ─ │ ╮` (U+2500…), и шрифт обязан их содержать.
+
+Лучший выбор для TTY — **[Terminus](https://terminus-font.sourceforge.net/)** 🖋️: растровый (пиксель-в-пиксель, без сглаживания — в консоли это то, что нужно), моноширинный, сделан для многочасовой работы за экраном, содержит **кириллицу** (Windows-1251, ISO-8859-5, KOI8-R/U, PT154) и **псевдографику** `┌─┐│└┘╭╮`, на которой держится интерфейс `botyaradm`.
+
+---
+
+### 1. Как читать имена файлов Terminus 🏷️
+
+| Что в имени | Значение | Примеры |
+| --- | --- | --- |
+| `ter-v16n` | «сырой» шрифт из upstream-сборки: `ter-<набор><высота><стиль>` | `ter-v16n`, `ter-v24b`, `ter-v32n` |
+| `n` / `b` / `v` | normal / bold / «VGA-bold» (только 14 и 16 px) | `ter-v16n` → `ter-v16b` |
+| Высота после буквы | высота глифа в пикселях: 12, 14, 16, 18, 20, 22, 24, 28, 32 | `16` для Full HD, `24`–`32` для HiDPI |
+| Буква набора | `v` — «всё в одном» (≈110 кодировок + кириллица), остальные — узкие наборы (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). Для нас нужна именно **`v`** | `ter-v16n` |
+| `CyrSlav-Terminus16.psf.gz` | вариант **Debian/Ubuntu** (собирается пакетом `console-setup`), кодировка `CyrSlav` | `CyrSlav-Terminus16.psf.gz` |
+
+> 💡 Ширина глифа у Terminus — 8 px (у 16-пиксельных: 8×16), поэтому «высота» в имени = `FONTSIZE` в консольных настройках. Если строки на экране «не влезают», берите шрифт поменьше: `ter-v14n` вместо `ter-v16n`.
+
+---
+
+### 2. Где в системе лежат консольные шрифты 📂
+
+| Дистрибутив | Каталог шрифтов | Пример файла |
+| --- | --- | --- |
+| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Debian / Ubuntu / Mint / Pop!_OS / Alpine / Gentoo** | `/usr/share/consolefonts` | `CyrSlav-Terminus16.psf.gz` |
+| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+
+Универсальный поиск, если каталог не совпал:
+
+```bash
+find /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts /usr/share/consolefonts \
+     -iname '*ter*' -o -iname '*terminus*' 2>/dev/null | sort
+```
+
+---
+
+### 3. Установка Terminus по дистрибутивам 📦
+
+Консольные утилиты (`setfont`, `showconsolefont`) живут в пакете **`kbd`** — ставим его вместе со шрифтом.
+
+| Дистрибутив | Команда установки |
+| --- | --- |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS / Garuda** | `sudo pacman -S terminus-font kbd` |
+| **Debian 12+ / Ubuntu 22.04+ / Mint / Pop!_OS** | `sudo apt install kbd console-setup` — шрифты Terminus уже лежат внутри `console-setup-linux` (`CyrSlav-Terminus16.psf.gz`) |
+| **Fedora / RHEL 9+ / Rocky / AlmaLinux** | `sudo dnf install terminus-fonts-console kbd` |
+| **openSUSE (Tumbleweed / Leap)** | `sudo zypper install terminus-bitmap-fonts kbd` |
+| **Void Linux** | `sudo xbps-install -S terminus-font kbd` |
+| **Alpine Linux** | `sudo apk add font-terminus kbd` |
+| **Gentoo** | `sudo emerge media-fonts/terminus-font sys-apps/kbd` |
+| **ALT Linux** | `sudo apt-get update && sudo apt-get install fonts-console-terminus kbd` |
+| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16n";` (см. ниже) |
+| **Сборка из исходников** | см. блок ниже ⬇️ |
+
+<details>
+<summary>🛠️ Сборка Terminus из исходников (если пакета нет)</summary>
+
+```bash
+wget https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49.1/terminus-font-4.49.1.tar.gz
+tar xf terminus-font-4.49.1.tar.gz && cd terminus-font-4.49.1
+
+# --psfdir подставьте под свой дистрибутив из таблицы выше
+./configure --prefix=/usr --psfdir=/usr/share/kbd/consolefonts
+make -j"$(nproc)"
+sudo make install fontdir
+```
+
+В результате в каталоге появятся `ter-v*.psfu.gz` — сразу со встроенной Unicode-таблицей (важно для UTF-8 консоли).
+</details>
+
+Проверить, что шрифт появился, и посмотреть на него вживую:
+
+```bash
+# переключитесь на реальную консоль: Ctrl+Alt+F2 (войдите своим пользователем)
+find /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts /usr/share/consolefonts \
+     -iname 'ter-*16*.psf*' -o -iname '*Terminus16*' 2>/dev/null
+showconsolefont            # таблица глифов текущего шрифта
+```
+
+---
+
+### 4. Примерить шрифт «здесь и сейчас» 👀
+
+⚠️ Все команды из этого раздела выполняются **на настоящем TTY** (`Ctrl+Alt+F2`), а не в терминале внутри X/Wayland — иначе вы получите `Couldn't get a file descriptor referring to the console`.
+
+```bash
+# временно (до перезагрузки / до возврата к дефолту)
+sudo setfont ter-v16n                  # Arch, Fedora, Void, ALT, openSUSE...
+sudo setfont CyrSlav-Terminus16.psf.gz # Debian / Ubuntu / Alpine / Gentoo
+
+# для HiDPI (4K) — крупнее
+sudo setfont ter-v32n
+
+# «удвоить» текущий шрифт (только для глифов до 16×16 — быстрый способ проверить, что дело в размере)
+sudo setfont -d
+
+# вернуть шрифт по умолчанию
+sudo setfont
+
+# ещё раз показать таблицу глифов текущего шрифта
+showconsolefont
+```
+
+Пара примеров, как это выглядит в RU-локали после `setfont ter-v16n`:
+
+```text
+╭──────────────────────────── botyaradm ────────────────────────────╮
+│  Привет, бро!  Выберите сессию:  [Wayland]  [X11]  [TTY]          │
+│  → Hyprland                                                       │
+╰───────────────────────────────────────────────────────────────────╯
+```
+
+Если вместо рамок или кириллицы появились `?`, ромбики или «мусор» — см. раздел [«Если шрифт не применился»](#-если-шрифт-не-применился-или-кириллица-превратилась-в-кракозябры) в конце.
+
+---
+
+### 5. Сделать шрифт постоянным через `/etc/vconsole.conf` (systemd) ⚙️
+
+Это «канонический» способ для **Arch, Fedora, openSUSE, Void (systemd), ALT, NixOS**, а также для Debian/Ubuntu при использовании `kbd` вместо `console-setup`.
+
+`/etc/vconsole.conf` читается сервисом **`systemd-vconsole-setup.service`** на каждой загрузке; он вызывает `loadkeys` для раскладки и `setfont` для шрифта, **сам** переключает консоль в UTF-8 и подхватывает Unicode-таблицу из `.psfu`.
+
+```ini
+# /etc/vconsole.conf
+KEYMAP=ru
+FONT=ter-v16n
+# FONT_MAP=                 # таблица трансляции для legacy 8-битных кодировок — обычно не нужна
+# FONT_UNIMAP=              # своя Unicode-таблица, если внутри шрифта её нет
+```
+
+🔹 **Как указывать `FONT`:**
+
+- **короткое имя** (`ter-v16n`) — `setfont` сам ищет файл в каталоге шрифтов дистрибутива (см. таблицу п. 2);
+- **полный путь** (`/usr/share/kbd/consolefonts/ter-v16n.psfu.gz`) — надёжнее всего и **обязателен**, если шрифт лежит вне стандартного каталога или дистрибутив его не находит.
+
+🔹 **Если в пароле есть латинские буквы** — не включайте `KEYMAP=ru` «наглухо», иначе набирать пароль придётся вслепую. Оставьте `KEYMAP=us` (раскладку потом переключите в сессии) или добавьте переключение:
+
+```ini
+KEYMAP=us
+KEYMAP_TOGGLE=ru
+```
+
+🔹 **Применить без перезагрузки:**
+
+```bash
+# перечитает /etc/vconsole.conf и наложит шрифт + раскладку на все консоли
+sudo systemctl restart systemd-vconsole-setup.service
+
+# проверить, что сервис не ругается
+systemctl status systemd-vconsole-setup.service
+localectl status          # покажет VC Keymap / X11 Layout
+```
+
+> ⚠️ На **Arch Linux** `/etc/vconsole.conf` нередко генерируется утилитой `localectl` (`sudo localectl set-keymap ru`), и она **перезапишет** файл целиком. Правьте `vconsole.conf` руками — либо задавайте всё через `localectl`, чтобы не потерять `FONT`.
+
+🔹 **Ранняя загрузка (Arch):** если хочется Terminus уже на этапе initramfs (до появления мелкого текста и «прыжка» шрифта), добавьте хук в `/etc/mkinitcpio.conf`:
+
+```bash
+# /etc/mkinitcpio.conf
+HOOKS=(base udev autodetect keyboard keymap consolefont modconf block filesystems fsck)
+```
+
+и пересоберите образ: `sudo mkinitcpio -P`. Шрифт для initramfs берётся из того же `FONT=` в `vconsole.conf`.
+
+🔹 **Ядро до userspace:** если Terminus вшит в ядро (так делают некоторые дистрибутивы), его можно включить параметром загрузки `fbcon=font:TER16x32` (или `fbcon=font:VGA8x16`, если наоборот — крупный шрифт мешает).
+
+---
+
+### 6. Debian / Ubuntu: `console-setup` вместо `vconsole.conf` 🐧
+
+В Debian и Ubuntu компонент `systemd-vconsole` **намеренно не включён**: консоль настраивает пакет **`console-setup`** через `setupcon`. Если просто создать `/etc/vconsole.conf`, он может быть проигнорирован (или подхватится не полностью).
+
+**Вариант A — «родной» (рекомендуется для Debian/Ubuntu/Mint/Pop!_OS):**
+
+```bash
+sudo apt install console-setup console-setup-linux kbd
+sudo nano /etc/default/console-setup
+```
+
+```ini
+# /etc/default/console-setup
+ACTIVE_CONSOLES="/dev/tty[1-6]"
+CHARMAP="UTF-8"
+CODESET="CyrSlav"      # кириллица (славянская); для «всё в одном» — Uni2 / Uni3 / FullCyrSlav
+FONTFACE="Terminus"    # или TerminusBold, если хочется жирнее
+FONTSIZE="16"          # 14 | 16 | 18x10 | 20x10 | 22x11 | 24x12 | 28x14 | 32x16
+```
+
+```bash
+sudo setupcon                  # применить сразу, на текущей консоли
+sudo update-initramfs -u       # чтобы шрифт применялся и на раннем этапе загрузки
+```
+
+Или то же самое интерактивно: `sudo dpkg-reconfigure console-setup` → *Encoding: UTF-8* → *Character set: Cyrillic — Slavic languages* → *Font: Terminus* → *Size*.
+
+> 💡 `setupcon` кэширует готовый шрифт с Unicode-таблицей в `/etc/console-setup/cached_*.psf.gz`. Такой файл можно грузить и вручную: `sudo setfont /etc/console-setup/cached_CyrSlav-Terminus16.psf.gz`.
+
+**Вариант B — через `systemd` (`/etc/vconsole.conf`):**
+
+```bash
+sudo apt install kbd
+sudo tee /etc/vconsole.conf >/dev/null <<'EOF'
+KEYMAP=us
+FONT=/usr/share/consolefonts/CyrSlav-Terminus16.psf.gz
+EOF
+
+# чтобы console-setup не перетирал шрифт своим
+sudo systemctl disable console-setup.service
+sudo systemctl restart systemd-vconsole-setup.service
+```
+
+В Debian путь к шрифту указывайте **абсолютным** — короткие имена `setfont` там ищет в `/usr/share/consolefonts`, но `systemd`-сервис надёжнее работает с полным путём.
+
+---
+
+### 7. Дистрибутивы без systemd: OpenRC, runit, NixOS 🧩
+
+| Система | Где настраивается | Команды |
+| --- | --- | --- |
+| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n.psf.gz"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
+| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (для UTF-8: `unicode="YES"` в `/etc/rc.conf`) |
+| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16n"` (файл ищется в `/usr/share/kbd/consolefonts`), затем `sudo reboot` |
+| **NixOS** | `/etc/nixos/configuration.nix` | см. снизу ⬇️ |
+
+```nix
+# /etc/nixos/configuration.nix
+{
+  console = {
+    earlySetup = true;                                   # шрифт с самого начала загрузки
+    font = "ter-v16n";                                   # имя из каталога terminus_font
+    packages = [ pkgs.terminus_font ];                   # откуда брать .psfu.gz
+    keyMap = "us";
+  };
+  # Если short-имя не подхватилось — укажите полный путь:
+  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16n.psf.gz";
+}
+```
+
+```bash
+sudo nixos-rebuild switch
+systemctl status systemd-vconsole-setup   # должен быть active (exited) без ошибок
+```
+
+---
+
+### 8. Подобрать размер под свой монитор 📐
+
+| Разрешение экрана | Класс диагонали | Рекомендуемый шрифт | Колонок × строк (примерно) |
+| --- | --- | --- | --- |
+| 1366×768 / 1600×900 | 13–15" | `ter-v16n` | ~170×48 |
+| 1920×1080 | 21–24" | `ter-v16n` / `ter-v18n` | ~240×67 |
+| 1920×1080 | 15" ноутбук | `ter-v24n` (или `setfont -d`) | ~160×45 |
+| 2560×1440 | 27" | `ter-v28n` | ~320×51 |
+| 3840×2160 (4K) | 27"+ | `ter-v32n` | ~480×67 |
+
+`botyaradm` рассчитан и на классические **80×24**, и на большие экраны — рамки и логотип подстраиваются. Но если места мало, включите `SHOW_ASCII_LOGO = False` в `config.py` (или отключите логотип в настройках `w`) — крупный шрифт + логотип вместе могут не влезть в 24 строки.
+
+---
+
+### 9. Финальный чек-лист ✅
+
+```bash
+# 1. Шрифт установлен и виден
+ls /usr/share/kbd/consolefonts/ter-* /usr/share/consolefonts/*Terminus* 2>/dev/null | head
+
+# 2. Консоль в UTF-8 (иначе кириллица и рамки не отрисуются)
+localectl status | grep -i 'VC Keymap\|System Locale'
+echo $LANG                            # ожидаем ru_RU.UTF-8 или en_US.UTF-8
+sudo kbd_mode -u                      # принудительно включить UTF-8-режим консоли (kbd)
+
+# 3. Сервис шрифта живой (systemd)
+systemctl status systemd-vconsole-setup.service
+
+# 4. После перезагрузки — проверить, что шрифт «тот»
+showconsolefont
+```
+
+И не забудьте про локаль для русского интерфейса (её же использует `botyaradm`):
+
+```bash
+# Debian / Ubuntu
+sudo locale-gen ru_RU.UTF-8
+# Arch / Fedora / openSUSE — раскомментировать ru_RU.UTF-8 в /etc/locale.gen и выполнить
+sudo locale-gen
+```
+
+---
+
+### 10. Если шрифт не применился или кириллица превратилась в кракозябры 🔧
+
+| Симптом | Причина | Решение |
+| --- | --- | --- |
+| `setfont: failed to read font` / `No such file or directory` | неверный каталог или имя (Debian ≠ Arch) | `find /usr/share /usr/lib -name '*ter-*'`; попробуйте полный путь |
+| `Couldn't get a file descriptor referring to the console` | команда запущена из терминала внутри X/Wayland | перейдите на `Ctrl+Alt+F2` и повторите |
+| Шрифт применился, но после перезагрузки снова старый | настройки только «на сессию» | `FONT=` в `/etc/vconsole.conf`, `consolefont` в OpenRC, `FONT=` в `/etc/rc.conf` и т. п. |
+| На Debian `vconsole.conf` «не работает» | консоль настраивает `console-setup` | настройте `/etc/default/console-setup` + `sudo setupcon` |
+| Вместо кириллицы `?????` / ромбики | консоль не в UTF-8 **или** в шрифте нет Unicode-таблицы | `sudo kbd_mode -u`; берите `ter-v*.psfu.gz` (upstream) или `CODESET="CyrSlav"/"Uni*"` (Debian) |
+| Кириллица есть, но рамки `╭─╮` превратились в `+ - |` | выбран 8-битный набор шрифта (`ter-c*`, `ter-k*`) | берите набор **`v`** (`ter-v16n`): в нём есть псевдографика U+2500… |
+| В логотипе/приветствии «мусор» из байтов | локаль не UTF-8 | `LANG=ru_RU.UTF-8`, `locale-gen`, `localectl set-locale` |
+| Шрифт есть, но слишком мелкий | разрешение экрана высокое | `setfont -d` или `ter-v24n`…`ter-v32n` |
+| После `localectl set-keymap` пропал `FONT` | `localectl` перезаписал `vconsole.conf` | верните строку `FONT=` (или задайте шрифт через `localectl` + `mkinitcpio`) |
+| Половина строк обрезается | слишком крупный шрифт для этого разрешения | уменьшите размер (`ter-v14n`) или отключите ASCII-логотип в настройках |
 
 ---
 
