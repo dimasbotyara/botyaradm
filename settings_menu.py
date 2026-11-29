@@ -69,6 +69,7 @@ from themes import (
     resolve_hidden_theme_ids,
     resolve_schedule_for_hour,
     resolve_theme_spec,
+    theme_display_name,
     theme_spec_name,
 )
 from tui_utils import (
@@ -242,7 +243,12 @@ def _draw_settings_box(
             )
             key_tag = f"[{shortcut}] " if shortcut != " " else "    "
 
-            right_value = truncate(value, max(10, inner_w // 2 - 2))
+            value_w = max(10, inner_w // 2 - 2)
+            if row.get("wide_value"):
+                # «Тема оформления» показывает две темы сразу:
+                # Gruvbox Dark (Tokyo Night Storm) — отдаём ей больше места.
+                value_w = max(value_w, min(len(value), inner_w - 22))
+            right_value = truncate(value, value_w)
             avail_label = max(
                 8,
                 inner_w - len(pointer) - len(key_tag) - (len(right_value) + 2 if right_value else 1),
@@ -1696,7 +1702,6 @@ def _settings_main(
 
     def build_rows() -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        theme_id = str(result.get("theme", DEFAULT_THEME))
         cur_lang = str(result.get("language", DEFAULT_LANGUAGE))
         hidden_list = result.get("hidden_sessions", [])
         hidden_count = len(hidden_list) if isinstance(hidden_list, list) else 0
@@ -1705,14 +1710,15 @@ def _settings_main(
         pointer_sym = str(result.get("pointer_style", POINTER_STYLE))
         timeout_val = int(result.get("auto_select_timeout", AUTO_SELECT_TIMEOUT))
 
-        rows.append(
-            {
-                "key": "theme",
-                "label": tr("opt_theme"),
-                "value": theme_spec_name(theme_id),
-                "enabled": True,
-            }
-        )
+        theme_row: dict[str, Any] = {
+            "key": "theme",
+            "label": tr("opt_theme"),
+            # «Gruvbox Dark (Tokyo Night Storm)»: тема приложения + тема по времени
+            "value": theme_display_name(result),
+            "enabled": True,
+            "wide_value": True,
+        }
+        rows.append(theme_row)
         sched_enabled = bool(result.get("theme_schedule_enabled", False))
         sched_map = result.get("theme_schedule", {})
         sched_count = len(sched_map) if isinstance(sched_map, dict) else 0

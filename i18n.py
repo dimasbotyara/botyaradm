@@ -188,6 +188,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         # Строки настроек
         "opt_language": "Язык интерфейса",
         "opt_theme": "Тема оформления",
+        "opt_theme_with_schedule": "{base} ({scheduled})",
         "opt_theme_schedule": "Темы по времени (расписание)",
         "opt_theme_schedule_on": "Вкл · {count} ч",
         "opt_hidden_themes": "Скрывать темы",
@@ -517,6 +518,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         # Settings rows
         "opt_language": "Interface language",
         "opt_theme": "Color theme",
+        "opt_theme_with_schedule": "{base} ({scheduled})",
         "opt_theme_schedule": "Time-of-day themes (schedule)",
         "opt_theme_schedule_on": "On · {count}h",
         "opt_hidden_themes": "Hide themes",

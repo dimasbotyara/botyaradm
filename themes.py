@@ -2033,6 +2033,62 @@ def build_random_theme_options(
     return options
 
 
+# ─── Подписи тем: «тема приложения» + «тема по времени» ──────────────────────
+# В строке настроек «Тема оформления» показываем обе темы сразу:
+#   Gruvbox Dark (Tokyo Night Storm)
+# где в скобках — тема, которую в данный момент подставляет расписание.
+# Если расписание выключено (или на текущий час назначена «Установленная тема
+# в приложении»), показываем только тему приложения.
+
+def _spec_display_name(spec: str, now: datetime | None, hidden_themes: Iterable[str] | None) -> str:
+    """Человеческое имя спецификации: у случайных режимов — что реально выпало."""
+    if spec in THEMES:
+        return THEMES[spec].name
+    if random_spec_pool(spec) is not None:
+        return THEMES[resolve_theme_spec(spec, now, hidden_themes=hidden_themes)].name
+    return theme_spec_name(spec)
+
+
+def get_theme_schedule_state(
+    settings: dict,
+    now: datetime | None = None,
+) -> tuple[str, str | None]:
+    """
+    Возвращает (тема приложения, тема по времени).
+
+    Второй элемент — None, если расписание выключено или на текущий час
+    назначена «Установленная тема в приложении» (тогда фактическая тема —
+    ровно тема приложения). Иначе это тема, которую подставляет расписание.
+    Обе позиции — готовые человеческие имена (случайные режимы раскрыты в
+    конкретную тему, как она выглядит сейчас).
+    """
+    now = now if now is not None else datetime.now()
+    hidden_themes = settings.get("hidden_themes")
+    base_spec = str(settings.get("theme") or "botyaradm_classic")
+    base_id = _spec_display_name(base_spec, now, hidden_themes)
+    scheduled = get_scheduled_theme_id(settings, now)
+    if not scheduled:
+        return base_id, None
+    return base_id, _spec_display_name(scheduled, now, hidden_themes)
+
+
+def theme_display_name(
+    settings: dict,
+    now: datetime | None = None,
+) -> str:
+    """
+    Полная подпись текущей темы для меню настроек.
+
+    Пример: «Gruvbox Dark (Tokyo Night Storm)» — Gruvbox Dark выбрана в
+    настройках приложения, а Tokyo Night Storm сейчас подставляет расписание.
+    Если обе темы совпадают или расписание не влияет — только одно имя.
+    """
+    base_name, scheduled_name = get_theme_schedule_state(settings, now)
+    if not scheduled_name or scheduled_name == base_name:
+        return base_name
+    return tr("opt_theme_with_schedule", base=base_name, scheduled=scheduled_name)
+
+
 def resolve_theme_spec(
     spec: str,
     now: datetime | None = None,
