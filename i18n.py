@@ -399,6 +399,24 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_up_to_date": "Уже установлена последняя версия botyaradm.",
         "upd_downloaded": "Обновления загружены.",
         "upd_installed": "Обновление установлено ({summary}). botyaradm перезапустится автоматически для применения.",
+
+        # greetd
+        "greetd_no_socket": "[botyaradm] Переменная GREETD_SOCK не задана (или сокет недоступен). Флаг --greetd предназначен для запуска через демон greetd.",
+        "greetd_auth_failed": "[botyaradm] Не удалось создать сессию greetd для {user}: {err}",
+        "greetd_no_startx": "Не установлен startx (пакет xorg-xinit) — он необходим для запуска X11-сессий.",
+        "greetd_start_failed": "Не удалось запустить сессию через greetd.",
+        "greetd_launch_err_banner": " [!] Ошибка запуска: {err} (нажми любую клавишу)",
+
+        # CLI --help
+        "cli_help": (
+            "Использование: python3 main.py [параметры]\n\n"
+            "Параметры:\n"
+            "  --greetd         Запуск в режиме greeter для демона greetd ($GREETD_SOCK)\n"
+            "  --no-autostart   Отключить таймер автовыбора сессии для этого запуска\n"
+            "  --setup          Принудительно открыть мастер первоначальной настройки\n"
+            "  --uninstall      Удалить botyaradm (все способы установки) и настроить DM\n"
+            "  -h, --help       Показать эту справку\n"
+        ),
     },
     "en": {
         # Common
@@ -685,6 +703,24 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_up_to_date": "botyaradm is already up to date.",
         "upd_downloaded": "Updates downloaded.",
         "upd_installed": "Update installed ({summary}). botyaradm will restart automatically to apply it.",
+
+        # greetd
+        "greetd_no_socket": "[botyaradm] GREETD_SOCK is not set (or socket does not exist). --greetd is meant to be launched by the greetd daemon.",
+        "greetd_auth_failed": "[botyaradm] Failed to create greetd session for {user}: {err}",
+        "greetd_no_startx": "startx (xorg-xinit) is not installed — required to start X11 sessions.",
+        "greetd_start_failed": "Failed to start session via greetd.",
+        "greetd_launch_err_banner": " [!] Launch error: {err} (press any key)",
+
+        # CLI --help
+        "cli_help": (
+            "Usage: python3 main.py [options]\n\n"
+            "Options:\n"
+            "  --greetd         Run as a greeter for the greetd daemon ($GREETD_SOCK)\n"
+            "  --no-autostart   Disable the auto-launch countdown timer for this run\n"
+            "  --setup          Force-open the initial Setup Wizard\n"
+            "  --uninstall      Uninstall botyaradm (all install methods) & restore DM\n"
+            "  -h, --help       Show this help message\n"
+        ),
     },
 }
 

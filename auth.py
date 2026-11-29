@@ -14,6 +14,22 @@ import time
 from pathlib import Path
 
 _NOLOGIN_SHELLS = {"nologin", "false", "sync", "halt", "shutdown"}
+_SERVICE_USERS = {
+    "greeter",
+    "_greetd",
+    "greetd",
+    "sddm",
+    "gdm",
+    "Debian-gdm",
+    "gnome-initial-setup",
+    "lightdm",
+    "lxdm",
+    "ly",
+    "slim",
+    "xdm",
+    "cosmic-greeter",
+    "nobody",
+}
 
 
 def get_current_username() -> str:
@@ -39,17 +55,25 @@ def get_system_users() -> list[str]:
         return [current]
 
     for entry in entries:
+        if entry.pw_name in _SERVICE_USERS:
+            continue
+
         shell_name = Path(entry.pw_shell).name if entry.pw_shell else ""
         if shell_name in _NOLOGIN_SHELLS or not entry.pw_shell:
-            if entry.pw_uid != current_uid:
-                continue
+            continue
 
         is_human = 1000 <= entry.pw_uid < 65534
-        if is_human or entry.pw_uid == current_uid:
+        is_regular_current = (
+            entry.pw_uid == current_uid
+            and current_uid >= 500
+            and not os.environ.get("GREETD_SOCK")
+        )
+        if is_human or is_regular_current:
             candidates.append((entry.pw_uid, entry.pw_name))
 
     if not candidates:
-        return [current]
+        fallback = "root" if current in _SERVICE_USERS else current
+        return [fallback]
 
     candidates.sort(key=lambda item: (item[1] != current, item[0], item[1]))
 

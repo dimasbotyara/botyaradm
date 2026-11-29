@@ -18,31 +18,34 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 
 ## ✨ Features
 
-- 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `pathlib`, `configparser`, `shutil`, `pwd`). The [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) search library is vendored right into the repo (MIT) and is itself dependency-free — nothing to `pip install`.
+- 🤝 **Full `greetd` Support (Primary Installation Method)** — native `greetd` IPC protocol implementation (`$GREETD_SOCK`) in pure Python standard library (`socket`, `struct`, `json`). Comes with an automated setup script [`greetd-install.sh`](greetd-install.sh)!
+- 🔁 **Smart Return on DE Logout (No Auto-Launch Timeout)** — when you click **"Logout"** inside your DE/WM, `greetd` brings you straight back to `botyaradm`, and `botyaradm` detects that a session already ran during the current boot (`boot_id`) and **automatically disables the auto-launch countdown timer** so you aren't thrown right back into the same DE after 5 seconds!
+- 🗑️ **Clean One-Command Uninstaller (`--uninstall`)** — `--uninstall` detects and cleans up every installation method (`greetd`, `systemd` service, `getty@tty1` autologin, `fish`/`bash`/`zsh` profile blocks, `/opt/botyaradm`, `~/.config/botyaradm`, `/var/lib/botyaradm`), **verifies which Display Managers are actually installed** (`sddm`, `gdm`, `lightdm`, `ly`, `lxdm`, etc.), and lets you re-enable any of them — or leave a clean plain TTY login!
+- 🧱 **Zero External Dependencies** — built purely on the Python standard library (`curses`, `json`, `socket`, `struct`, `pathlib`, `configparser`, `shutil`, `pwd`). The [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) search library is vendored right into the repo (MIT) and is itself dependency-free — nothing to `pip install`.
 - 🎨 **Clean ASCII `curses` TUI & 39 Color Themes** — renders crisp ASCII box borders, logo, session type badges (`[X11]`, `[Wayland]`, `[TTY]`), live clock, and adaptive layout for both large terminals and classic 80×24 Linux TTYs. Includes 39 built-in themes (**Ayu Dark/Mirage/Light**, **Gruvbox Dark/Material/Light/Dark Hard**, **Pacman (Arch Linux)**, **Catppuccin Mocha/Macchiato/Frappé/Latte**, **Dracula**, **Nord**, **Tokyo Night/Storm**, **One Dark/Light**, **Monokai Pro**, **Solarized Dark/Light**, **Everforest**, **Kanagawa/Dragon**, **Rosé Pine/Dawn**, **Synthwave '84**, **Cyberpunk**, **Matrix**, **Oxocarbon**, **Amber CRT**, **GitHub Dark**, **Night Owl**, **Palenight**, **Horizon**, **Nightfox**, **Modus Operandi**, **Monochrome**) with 256-color and 8-color TTY fallback!
 - 🧙 **Interactive First-Run Setup Wizard** — automatically launches on first run (or anytime via `--setup`):
   - **User selection mode**: if multiple human users exist, choose whether to always ask on login or pick a default user (with 1 user, it is selected automatically).
-  - **Password prompt**: optionally require system password verification (via PAM / `su`) before showing the session menu.
+  - **Password prompt**: supports system PAM authentication via `greetd` IPC, `libpam`, and `su`.
   - **Live theme preview**: browse all 39 themes with instant live recoloring.
 - 🌐 **Interface Language Switch (Русский / English)** — switch language right inside Settings (`←/→` or `Enter`) or on the first step of the Setup Wizard; immediately translates every menu, theme description, ASCII logo style, and time-of-day greeting.
 - ⚙️ **Full Settings Menu (`w`)** — press `w` in the main menu anytime to change the theme, theme schedule, hidden themes, interface language, ASCII logo style, UI toggles, user handling, default user, and password prompt in one list — no wizard steps, changes apply and save instantly. Includes quick fuzzy search (`/`).
-- 🕐 **Time-of-Day Theme Schedule Across All Menus** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode) and one-click schedule presets. On any hour pick **"Без изменений"** (no change), **"Установленная тема в приложении"** (app's base theme), a random mode, or any concrete theme with live preview. Works across **every** menu (main menu, settings, schedule, user picker, password prompt, power menu, setup wizard) and switches live when a new hour begins.
-- 🙈 **Hide Themes** — a multi-select **"Скрывать темы"** setting to hide all light or all dark themes, random modes, whole families (or their light/dark subsets), or individual themes (with `/` search). Hidden themes are omitted from pickers and excluded from random theme pools.
-- 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included. Available both in the main theme picker and in the hourly schedule. A random theme stays stable within the hour, changes with each new hour/day, and respects hidden themes.
-- 🔎 **Theme & Settings Search** — in any theme picker, in Hide Themes, and in Settings press `/` and start typing: the list filters as you type. Powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (fuzzy matching + `ё`/`е` normalization + **keyboard-layout fixing**: `тщкв` → `nord`, `gruvboks` → Gruvbox). `Enter` selects, `Esc` cancels the search.
+- 🕐 **Time-of-Day Theme Schedule Across All Menus** — a dedicated menu with a 24-hour schedule (`00:00`…`23:00`, or `12:00 AM`…`11:00 PM` in 12h mode) and one-click schedule presets. On any hour pick **"No change"**, **"App's configured theme"**, a random mode, or any concrete theme with live preview. Works across **every** menu and switches live when a new hour begins.
+- 🙈 **Hide Themes** — a multi-select **"Hide themes"** setting to hide all light or all dark themes, random modes, whole families (or their light/dark subsets), or individual themes (with `/` search). Hidden themes are omitted from pickers and excluded from random theme pools.
+- 🎲 **Random Themes** — "Random", "Random (light only)", "Random (dark only)", plus random themes by family (**Ayu**, **Gruvbox**, **Catppuccin**, **Tokyo Night**, **One**, **Solarized**, **Kanagawa**, **Rosé Pine**) — light or dark variants included.
+- 🔎 **Theme & Settings Search** — in any theme picker, in Hide Themes, and in Settings press `/` and start typing: the list filters as you type. Powered by the vendored [**botyaramatch**](https://github.com/dimasbotyara/botyaramatch) library (fuzzy matching + `ё`/`е` normalization + **keyboard-layout fixing**: `тщкв` → `nord`, `gruvboks` → Gruvbox).
 - ⏻ **Power Menu (`p`)** — reboot, poweroff, or suspend directly from the main menu with confirmation.
 - 🖼️ **ASCII Logo Collection** — built-in styles (`classic`, `block`, `slant`, `mini`, `cyber`, `linux`, `cat`, `arch`) plus a custom ASCII text generator (up to 12 characters, Latin & Cyrillic).
 - 🔄 **Auto-Restart After Update** — the `git pull` update check in Settings automatically restarts botyaradm when an update actually changed files, applying the new code with no manual steps.
-- 🕰️ **Proper 12h Clock** — the clock shows a correct `AM`/`PM` suffix in any locale (previously the suffix vanished in the Russian `ru_RU.UTF-8` locale due to `strftime("%p")` behavior).
+- 🕰️ **Proper 12h Clock** — displays a reliable `AM`/`PM` suffix regardless of system locale.
 - 🧹 **Always-Clean Terminal Before & After** — automatically clears the terminal before starting the TUI and upon exiting or launching a session.
 - 🔍 **Automatic DE/WM Detection** — scans `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, and falls back to 35+ known DE/WM binaries in `PATH` (`KNOWN_SESSIONS`).
-- ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `~/.config/botyaradm/history.json`, placing your most recently and frequently used sessions at the top.
-- ⏱️ **Live Auto-Launch Countdown** — automatically starts your last used DE/WM after a configurable timeout (default `5` seconds) with a real-time ASCII progress bar (`[########..]`); press any key to cancel.
-- 💬 **100+ Time-of-Day Greetings** — displays non-repeating Russian greetings tailored to night, early morning, morning, day, evening, and late evening.
+- ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `history.json`, placing your most recently and frequently used sessions at the top.
+- ⏱️ **Live Auto-Launch Countdown** — on initial boot, automatically starts your last used DE/WM after a configurable timeout (default `5` seconds) with a real-time ASCII progress bar (`[########..]`); press any key to cancel, and **automatically suppressed when returning after DE logout**.
+- 💬 **100+ Time-of-Day Greetings** — displays non-repeating greetings tailored to night, early morning, morning, day, evening, and late evening.
 - 🚀 **X11, Wayland & TTY Support**:
-  - **X11**: generates `~/.xinitrc.botyaradm` (loading `~/.Xresources` and `~/.xprofile` without touching your `~/.xinitrc`) and replaces the process via `startx`.
-  - **Wayland**: exports `XDG_SESSION_TYPE=wayland` and executes the compositor directly.
-  - **TTY**: drops cleanly back into your shell anytime.
+  - **X11**: generates `~/.xinitrc.botyaradm` (loading `~/.Xresources` and `~/.xprofile` without touching your `~/.xinitrc`) and starts Xorg via `startx`.
+  - **Wayland**: exports `XDG_SESSION_TYPE=wayland` and executes the compositor in a clean login shell environment.
+  - **TTY**: opens the user's interactive login shell (under `greetd`) or drops cleanly back into your shell.
 - 🛡️ **Built-in Bash Emergency Fallback** — includes [`fallback.sh`](fallback.sh) with zero Python dependencies in case Python fails to start.
 
 ---
@@ -54,7 +57,10 @@ botyaradm/
 ├── assets/
 │   ├── banner-en.svg    # 🎨 English README banner
 │   └── banner-ru.svg    # 🎨 Russian README banner
-├── main.py              # 🚪 Entry point, terminal clear & flow orchestration
+├── main.py              # 🚪 Entry point, CLI flags, auth & launch orchestration
+├── greetd_ipc.py        # 🤝 greetd IPC protocol ($GREETD_SOCK) & logout boot detector
+├── greetd-install.sh    # 🛠️ Automated installer & configurator for greetd + botyaradm
+├── uninstaller.py       # 🗑️ App uninstaller (--uninstall) & Display Manager restorer
 ├── menu.py              # 🖥️ Interactive curses TUI (sessions, user picker, password)
 ├── setup_wizard.py      # 🧙 First-run setup wizard with live theme preview
 ├── settings_menu.py     # ⚙️ Full settings menu (`w`), instant apply & save
@@ -62,11 +68,14 @@ botyaradm/
 ├── fuzzy_search.py      # 🔎 Theme search on top of botyaramatch (substring + fuzzy + layout)
 ├── botyaramatch/        # 📦 Vendored fuzzy-matching library (MIT)
 ├── auth.py              # 🔐 System user detection & PAM/su password check
-├── settings.py          # 💾 Persistent settings (~/.config/botyaradm/settings.json)
+├── settings.py          # 💾 Persistent settings (settings.json)
 ├── tui_utils.py         # 🧹 Terminal clearing & shared curses helpers
 ├── detector.py          # 🔍 .desktop scanner & X11/Wayland/PATH detection
 ├── history.py           # 📊 Atomic launch history & session sorting
-├── launcher.py          # 🚀 Session launcher (startx / Wayland / TTY)
+├── launcher.py          # 🚀 Session launcher (greetd / startx / Wayland / TTY)
+├── updater.py           # 🔄 git pull updater & automatic app restart
+├── i18n.py              # 🌐 Interface localization (Русский / English)
+├── ascii_art.py         # 🖼️ ASCII logo presets & custom banner generator
 ├── greetings.py         # 💬 100+ time-of-day greetings
 ├── config.py            # ⚙️ User, timeout, paths, and curses UI settings
 ├── fallback.sh          # 🛟 Emergency bash menu if Python fails
@@ -78,97 +87,205 @@ botyaradm/
 ## 📦 Requirements
 
 - 🐍 **Python 3.10+** (system Python with standard `curses` module — no `venv` or `pip` needed)
-- 🖼️ **For X11 sessions**: `startx` (`xorg-xinit`)
-- 🪟 **For Wayland sessions**: your Wayland compositor (e.g. `hyprland`, `sway`, `river`, `labwc`, `wayfire`)
+- 🤝 **`greetd`** *(recommended for the primary installation method — installed automatically by `greetd-install.sh` or via the per-distro guide below)*
+- 🖼️ **For X11 sessions**: `startx` (`xorg-xinit` / `xinit`)
+- 🪟 **For Wayland sessions**: your Wayland compositor (e.g. `hyprland`, `sway`, `river`, `labwc`, `wayfire`, `startplasma-wayland`, `gnome-session`)
 
 ---
 
 ## 📍 Where to Install (Recommended Paths)
 
-Choose the installation directory based on how you use your machine:
+Choose the installation path based on how you run `botyaradm`:
 
 | Scenario | Recommended Path | Notes |
 | --- | --- | --- |
-| 👤 **Single user / TTY1 autologin** *(recommended)* | `~/.config/botyaradm` | Keeps everything neat inside your user config directory alongside `~/.config/fish`, no `sudo` required. |
-| 👥 **Multi-user / System-wide DM** | `/opt/botyaradm` | Accessible by all system users and root `systemd` services. |
+| ⭐ **`greetd` (primary method, recommended)** | `/opt/botyaradm` *(state in `/var/lib/botyaradm`)* | Full display manager integration: clicking "Logout" in your DE brings you right back to `botyaradm` without the auto-select timer! |
+| 👤 **TTY1 autologin (without `greetd`)** | `~/.config/botyaradm` | Lives inside your user config directory without `sudo`, started from `fish` / `bash` / `zsh`. |
+| 👥 **Standalone `systemd` service (without `greetd`)** | `/opt/botyaradm` | Direct `/dev/tty1` launch via `botyaradm.service`. |
 
 ---
 
-## 🛠️ Installation & Autologin Tutorial
+## 🐧 Installing `greetd` on Different Linux Distros
 
-### Step 1: Clone the Repository
+If `greetd` is not installed yet (`greetd-install.sh` can install it automatically, or you can install the package manually):
 
-For a single-user setup (recommended):
+| Distribution | Install Command | Notes |
+| --- | --- | --- |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS / Garuda** | `sudo pacman -S greetd` | Available in official `extra` repo |
+| **Debian (12+) / Ubuntu (23.04+) / Linux Mint / Pop!_OS** | `sudo apt update && sudo apt install greetd` | Default daemon user is `_greetd` (`greetd-install.sh` detects this automatically) |
+| **Fedora** | `sudo dnf install greetd` | In official Fedora repositories |
+| **openSUSE (Tumbleweed / Leap)** | `sudo zypper install greetd` | In standard repositories |
+| **Void Linux** | `sudo xbps-install -S greetd` | `runit` service is in `/etc/sv/greetd` |
+| **Alpine Linux** | `sudo apk add greetd` | In `community` repository (OpenRC) |
+| **Gentoo** | `sudo emerge gui-libs/greetd` | Package `gui-libs/greetd` |
+| **ALT Linux** | `sudo apt-get update && sudo apt-get install greetd` | Available in Sisyphus / p10+ |
+| **NixOS** | `services.greetd.enable = true;` | Declared in `/etc/nixos/configuration.nix` |
+| **From source (Cargo / Rust)** | `cargo install --locked greetd` | Fallback if not packaged ([greetd upstream](https://git.sr.ht/~kennylevinsen/greetd)) |
 
-```bash
-git clone https://github.com/dimasbotyara/botyaradm.git ~/.config/botyaradm
-chmod +x ~/.config/botyaradm/fallback.sh
-```
-
-Verify system Python works (no virtual environment required):
-
-```bash
-python3 --version
-```
-
-> 💡 On the first launch, `botyaradm` will automatically start the **Setup Wizard** to configure user selection, optional password prompt, and your favorite theme. You can change everything later by pressing `w` in the menu (opens the **Settings** screen), or re-run the wizard with `python3 ~/.config/botyaradm/main.py --setup`.
-
----
-
-### Method 1: TTY1 Autologin + Fish Shell *(Recommended)* 🐟
-
-This is the cleanest setup for personal workstations (e.g. Arch Linux): `systemd` logs you into `tty1` automatically, and `fish` launches `botyaradm` on login.
-
-#### 1.1 Enable `tty1` autologin in `systemd`
-
-Run:
-
-```bash
-sudo systemctl edit getty@tty1
-```
-
-Add the following (replace `your_username` with your Linux username):
-
-```ini
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin your_username --noclear %I $TERM
-```
-
-#### 1.2 Add `botyaradm` to `~/.config/fish/config.fish`
-
-```fish
-if status is-interactive
-    # Commands to run in interactive sessions can go here
-end
-
-if status is-login
-    if test -z "$DISPLAY" -a -z "$WAYLAND_DISPLAY" -a "$XDG_VTNR" = "1"
-        set -l BOTYARADM_DIR "$HOME/.config/botyaradm"
-        set -l BOTYARADM_MAIN "$BOTYARADM_DIR/main.py"
-        set -l BOTYARADM_FALLBACK "$BOTYARADM_DIR/fallback.sh"
-
-        if command -q python3; and test -f "$BOTYARADM_MAIN"
-            python3 "$BOTYARADM_MAIN"
-
-            # If Python exited with an error, fall back to bash menu
-            if test $status -ne 0; and test -f "$BOTYARADM_FALLBACK"
-                bash "$BOTYARADM_FALLBACK"
-            end
-        else if test -f "$BOTYARADM_FALLBACK"
-            bash "$BOTYARADM_FALLBACK"
-        else
-            echo "[botyaradm] Neither Python nor fallback.sh found."
-            echo "[botyaradm] Starting startx directly..."
-            exec startx
-        end
-    end
-end
-```
+> 💡 To launch **X11** sessions (XFCE, i3, bspwm, Awesome, KDE X11, etc.), make sure `startx` is installed as well:
+> - Arch: `sudo pacman -S xorg-xinit`
+> - Debian / Ubuntu: `sudo apt install xinit`
+> - Fedora: `sudo dnf install xorg-x11-xinit`
+> - Void: `sudo xbps-install -S xinit`
 
 ---
 
-### Method 2: TTY1 Autologin + Bash / Zsh 🐚
+## 🛑 How to Disable Existing Display Managers (`sddm`, `gdm`, `lightdm`, etc.)
+
+Only **one** display manager should manage your graphical login VT at a time. Before enabling `greetd` (or `botyaradm.service`), disable any currently enabled DM (`greetd-install.sh` handles this automatically!).
+
+### 1. Check which DM is currently enabled (systemd)
+
+```bash
+systemctl status display-manager.service
+# or inspect the symlink target:
+readlink -f /etc/systemd/system/display-manager.service
+```
+
+### 2. Disable the active DM
+
+> ⚠️ **Tip:** Run `systemctl disable` **without** `--now` when running inside a live graphical session — otherwise your current desktop session will terminate immediately. Without `--now`, the change cleanly takes effect on next reboot!
+
+```bash
+# KDE (SDDM)
+sudo systemctl disable sddm.service
+
+# GNOME (GDM — named gdm on Arch/Fedora, gdm3 on Debian/Ubuntu)
+sudo systemctl disable gdm.service
+sudo systemctl disable gdm3.service
+
+# XFCE / Cinnamon / MATE (LightDM)
+sudo systemctl disable lightdm.service
+
+# Other display managers (if installed)
+sudo systemctl disable ly.service
+sudo systemctl disable lxdm.service
+sudo systemctl disable slim.service
+sudo systemctl disable xdm.service
+sudo systemctl disable cosmic-greeter.service
+```
+
+**On non-`systemd` init systems:**
+- **OpenRC (Alpine / Gentoo / Artix):** `sudo rc-update del sddm default` *(replace `sddm` with `gdm` / `lightdm` / `display-manager`)*
+- **runit (Void / Artix):** `sudo rm -f /var/service/sddm` *(or `/var/service/gdm`, `/var/service/lightdm`)*
+
+---
+
+## 🛠️ Installation & Setup Tutorial
+
+### ⭐ Method 1 (Primary, Recommended): Via `greetd`
+
+Why `greetd` is the best way to run `botyaradm`:
+- **Return to `botyaradm` on DE Logout**: whenever you click **"Logout"** in KDE, GNOME, XFCE, Hyprland, Sway, i3, or any other DE/WM, the session exits cleanly and `greetd` **immediately brings you back to `botyaradm`**!
+- **No Auto-Select Timeout After Logout**: `botyaradm` records when a session has been launched in the current kernel boot (`boot_id`). When returning to `botyaradm` after logging out of a DE, **the auto-launch countdown timer does NOT start** — `botyaradm` waits calmly so you can switch DEs, switch users, open Settings `[w]`, or power off `[p]`. *(If you also want the countdown disabled on initial boot, pass `--no-autostart` or set `Auto-launch timeout: Off` in `[w]` Settings.)*
+- **Proper PAM Sessions**: full `pam_systemd`, `XDG_RUNTIME_DIR`, `PipeWire`, `Polkit`, audio, and seat permissions out of the box across Wayland, X11, and TTY.
+
+#### Option 1A: One-Command Automated Setup with `greetd-install.sh` 🚀
+
+The easiest way — the script checks Python and `greetd` (offering to install `greetd` for your distro if missing), disables any active DM (saving its name so `--uninstall` can restore it later), installs `botyaradm` to `/opt/botyaradm`, migrates your existing theme settings, creates the `botyaradm` CLI command, and enables `greetd`:
+
+```bash
+git clone https://github.com/dimasbotyara/botyaradm.git
+cd botyaradm
+chmod +x greetd-install.sh
+./greetd-install.sh
+```
+
+Useful installer flags:
+- `./greetd-install.sh --no-autostart` — disable the auto-launch countdown on initial system boot too;
+- `./greetd-install.sh --vt 2` — use `tty2` instead of `tty1`;
+- `./greetd-install.sh --uninstall` — uninstall `botyaradm` and optionally re-enable your previous DM.
+
+Once finished, simply reboot (`reboot`)! ✨
+
+#### Option 1B: Manual Step-by-Step `greetd` Setup 🔧
+
+If you prefer configuring everything by hand:
+
+1. **Install `greetd`** for your distro (see table above) and disable your previous DM (`sddm`/`gdm`/`lightdm`).
+2. **Clone `botyaradm` into `/opt/botyaradm`** and create `/var/lib/botyaradm` for persistent settings & history:
+   ```bash
+   sudo git clone https://github.com/dimasbotyara/botyaradm.git /opt/botyaradm
+   sudo chmod +x /opt/botyaradm/fallback.sh /opt/botyaradm/greetd-install.sh
+
+   # On Debian/Ubuntu replace greeter with _greetd:
+   sudo mkdir -p /var/lib/botyaradm
+   sudo chown -R greeter:greeter /var/lib/botyaradm
+   ```
+3. **Edit `/etc/greetd/config.toml`** (optionally back up first with `sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.bak.botyaradm`):
+   ```toml
+   [terminal]
+   vt = 1
+
+   [default_session]
+   command = "/usr/bin/python3 /opt/botyaradm/main.py --greetd"
+   user = "greeter"
+   ```
+   > 💡 On Debian / Ubuntu / Mint set `user = "_greetd"`. Add `--no-autostart` to `command` if you also want the countdown disabled on initial boot.
+4. **(Optional) Create the `/usr/local/bin/botyaradm` convenience command**:
+   ```bash
+   printf '#!/bin/sh\nexec /usr/bin/python3 /opt/botyaradm/main.py "$@"\n' | sudo tee /usr/local/bin/botyaradm >/dev/null
+   sudo chmod +x /usr/local/bin/botyaradm
+   ```
+5. **Enable the `greetd` service**:
+   ```bash
+   # systemd (Arch, Debian, Ubuntu, Fedora, openSUSE):
+   sudo systemctl enable --force greetd.service
+
+   # OpenRC (Alpine, Gentoo):
+   sudo rc-update add greetd default
+
+   # runit (Void Linux):
+   sudo ln -s /etc/sv/greetd /var/service/greetd
+   ```
+6. **Reboot** — `botyaradm` will greet you on `tty1`!
+
+---
+
+### Method 2: TTY1 Autologin + Fish Shell *(Alternative without `greetd`)* 🐟
+
+A lightweight single-user setup without `greetd`: `systemd` logs you into `tty1` automatically, and `fish` launches `botyaradm` on login.
+
+1. Clone into your user config directory:
+   ```bash
+   git clone https://github.com/dimasbotyara/botyaradm.git ~/.config/botyaradm
+   chmod +x ~/.config/botyaradm/fallback.sh
+   ```
+2. Enable `tty1` autologin in `systemd`:
+   ```bash
+   sudo systemctl edit getty@tty1
+   ```
+   Add (replacing `your_username` with your Linux username):
+   ```ini
+   [Service]
+   ExecStart=
+   ExecStart=-/sbin/agetty --autologin your_username --noclear %I $TERM
+   ```
+3. Add `botyaradm` to `~/.config/fish/config.fish`:
+   ```fish
+   if status is-login
+       if test -z "$DISPLAY" -a -z "$WAYLAND_DISPLAY" -a "$XDG_VTNR" = "1"
+           set -l BOTYARADM_DIR "$HOME/.config/botyaradm"
+           set -l BOTYARADM_MAIN "$BOTYARADM_DIR/main.py"
+           set -l BOTYARADM_FALLBACK "$BOTYARADM_DIR/fallback.sh"
+
+           if command -q python3; and test -f "$BOTYARADM_MAIN"
+               python3 "$BOTYARADM_MAIN"
+               if test $status -ne 0; and test -f "$BOTYARADM_FALLBACK"
+                   bash "$BOTYARADM_FALLBACK"
+               end
+           else if test -f "$BOTYARADM_FALLBACK"
+               bash "$BOTYARADM_FALLBACK"
+           else
+               exec startx
+           end
+       end
+   end
+   ```
+
+---
+
+### Method 3: TTY1 Autologin + Bash / Zsh 🐚
 
 If you use `bash` (`~/.bash_profile`) or `zsh` (`~/.zprofile`), enable `getty@tty1` autologin as shown above and add:
 
@@ -187,9 +304,7 @@ fi
 
 ---
 
-### Method 3: System-Wide `systemd` Service (No Shell Autologin) ⚙️
-
-If you want `botyaradm` to act as a **true multi-user display manager** on `tty1` (great with the Setup Wizard's *Ask user on login* + *Password prompt* options):
+### Method 4: Standalone `systemd` Service (Without `greetd` or Shell Autologin) ⚙️
 
 1. Install into `/opt/botyaradm`:
    ```bash
@@ -216,7 +331,7 @@ If you want `botyaradm` to act as a **true multi-user display manager** on `tty1
    [Install]
    WantedBy=multi-user.target
    ```
-3. Enable the service (make sure no conflicting DM like `gdm`/`sddm`/`lightdm` is enabled):
+3. Enable the service:
    ```bash
    sudo systemctl disable getty@tty1
    sudo systemctl enable botyaradm.service
@@ -224,7 +339,7 @@ If you want `botyaradm` to act as a **true multi-user display manager** on `tty1
 
 ---
 
-### Method 4: Manual Launch from Any TTY 💻
+### Method 5: Manual Launch from Any TTY 💻
 
 You can always launch `botyaradm` manually whenever you're in a TTY:
 
@@ -232,11 +347,40 @@ You can always launch `botyaradm` manually whenever you're in a TTY:
 python3 ~/.config/botyaradm/main.py
 ```
 
-Or add a convenient alias in your shell config (`fish`: `alias dm="python3 ~/.config/botyaradm/main.py"`).
+---
+
+## 🗑️ Uninstalling `botyaradm` (`--uninstall`)
+
+You can completely uninstall `botyaradm` anytime (both from a graphical terminal inside your DE and from a raw TTY) using `--uninstall`:
+
+```bash
+# If installed via greetd-install.sh:
+botyaradm --uninstall
+# or:
+python3 /opt/botyaradm/main.py --uninstall
+
+# If installed in your home config directory:
+python3 ~/.config/botyaradm/main.py --uninstall
+```
+
+What `--uninstall` does:
+1. **Detects all installation methods automatically**:
+   - `greetd` integration (restores `/etc/greetd/config.toml` backup, removes Polkit rule, disables `greetd` service);
+   - standalone `/etc/systemd/system/botyaradm.service`;
+   - `getty@tty1` autologin override (`/etc/systemd/system/getty@tty1.service.d/*.conf` — asks whether to remove it);
+   - shell autostart blocks in `~/.config/fish/config.fish`, `~/.bash_profile`, `~/.zprofile`, etc. (strips only the `botyaradm` block and keeps a `.bak.botyaradm` backup) plus `~/.xinitrc.botyaradm`;
+   - `/usr/local/bin/botyaradm` CLI wrapper.
+2. **Checks which Display Managers are installed on your system** (`sddm`, `gdm` / `gdm3`, `lightdm`, `ly`, `lxdm`, `slim`, `xdm`, `cosmic-greeter`, etc.):
+   - lists every installed DM found (highlighting the one you had active before installing `botyaradm`);
+   - lets you enter any custom DM service name manually (verifying that its binary/service is actually installed);
+   - or choose **"Do not enable any DM (keep plain TTY login)"**!
+3. **Removes `botyaradm` folders** (`/opt/botyaradm`, `~/.config/botyaradm`, `/var/lib/botyaradm`, and the app directory).
 
 ---
 
-## ⌨️ Controls
+## ⌨️ Controls & CLI Options
+
+### TUI Controls
 
 | Key | Action |
 | --- | --- |
@@ -249,7 +393,17 @@ Or add a convenient alias in your shell config (`fish`: `alias dm="python3 ~/.co
 | `p` | Open the Power menu (reboot / poweroff / suspend) |
 | `/` | Search themes, theme filters, or settings (`botyaramatch`) |
 | `Any key` (during timer) | Cancel auto-launch countdown |
-| `q` / `Esc` / `Ctrl+C` | Exit cleanly into TTY |
+| `q` / `Esc` / `Ctrl+C` | Exit / cancel |
+
+### Command-Line Options (`main.py`)
+
+| Option | Description |
+| --- | --- |
+| `--greetd` | Run as a greeter for the `greetd` daemon (uses `$GREETD_SOCK`) |
+| `--no-autostart` | Disable the auto-launch countdown timer for this invocation |
+| `--setup` | Force-open the initial Setup Wizard |
+| `--uninstall` | Interactive full uninstaller & Display Manager restorer |
+| `-h`, `--help` | Show CLI usage help |
 
 ---
 
@@ -258,16 +412,16 @@ Or add a convenient alias in your shell config (`fish`: `alias dm="python3 ~/.co
 botyaradm can automatically switch the color theme depending on the hour of day.
 
 1. In the main menu press `w` to open **Settings**.
-2. Select **"Темы по времени (расписание)"** (Time-of-day themes) and press `Enter`.
+2. Select **"Time-of-day themes (schedule)"** and press `Enter`.
 3. In the schedule menu:
-   - the first row is the **"Use theme schedule"** toggle (`Enter` or `Space` — on/off);
+   - the first row is the **"Enable theme schedule"** toggle (`Enter` or `Space` — on/off);
    - then 24 hour rows: `00:00`, `01:00`, … `23:00` (in 12h mode — `12:00 AM`, `01:00 AM`, … `11:00 PM`);
    - press `Enter` on any hour to choose the theme for that hour;
-   - **"Готовые пресеты расписания"** — apply ready-made schedules in one click;
+   - **"Schedule presets"** — apply ready-made schedules in one click;
    - the last row clears all hours.
 4. The theme picker offers:
-   - **"Без изменений" (No change)** — keep the previous hour's theme (the default);
-   - **"Установленная тема в приложении"** — revert to the app's configured base theme;
+   - **"No change"** — keep the previous hour's theme (the default);
+   - **"App's configured theme"** — revert to the app's configured base theme;
    - **random modes**: "Random theme", "Random (light only)", "Random (dark only)";
    - **random family themes**: "Random: Catppuccin", "Random light: Gruvbox", "Random dark: Ayu", etc.;
    - any of the visible (non-hidden) concrete themes.
@@ -278,9 +432,9 @@ Notes:
 - **"No change" inherits cyclically**: an unassigned hour takes the theme of the nearest previous assigned hour (wrapping past midnight: `0 → 23 → 22 → …`). For example, set `08:00 = Catppuccin Latte` and `20:00 = Catppuccin Mocha` and you get light Latte from 08:00 to 19:00 and dark Mocha from 20:00 to 07:00. If no hour is assigned at all, the base theme from Settings is used.
 - An inherited hour shows exactly the same theme as its source: a random theme is resolved against the assigned hour, so "No change" does not re-roll a new random theme.
 - A random theme is chosen deterministically from a "date + hour" seed, so it stays stable within the hour (the menu does not flicker between themes) and changes with each new hour or day.
-- The base theme (**"Тема оформления"**) can also be random — all random modes are available in its picker, just like in the schedule.
+- The base theme can also be random — all random modes are available in its picker, just like in the schedule.
 - The schedule applies live: leave the main menu open and the interface recolors automatically when an assigned hour begins.
-- Schedule settings are stored in `~/.config/botyaradm/settings.json` (`theme_schedule_enabled` and `theme_schedule`).
+- Schedule settings are stored in `settings.json` (`theme_schedule_enabled` and `theme_schedule`).
 
 ---
 
@@ -306,6 +460,7 @@ Search is powered by the vendored [**botyaramatch**](https://github.com/dimasbot
 
 Key options in [`config.py`](config.py):
 
+- `BOTYARADM_DIR` — automatically resolves `/var/lib/botyaradm` in `greetd` mode or `~/.config/botyaradm` in user mode (can also be overridden via `BOTYARADM_CONFIG_DIR`).
 - `USERNAME` — fallback name used before Setup Wizard selects a system user.
 - `AUTO_SELECT_TIMEOUT` — seconds before auto-launching the last used session (`0` disables auto-launch).
 - `SHOW_ASCII_LOGO` — toggle the ASCII header banner in the TUI.
