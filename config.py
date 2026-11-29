@@ -41,7 +41,9 @@ def _resolve_botyaradm_dir() -> Path:
         if os.access(SYSTEM_STATE_DIR, os.W_OK) or (SYSTEM_STATE_DIR / "settings.json").is_file():
             return SYSTEM_STATE_DIR
 
-    in_greetd = bool(os.environ.get("GREETD_SOCK")) or ("--greetd" in sys.argv[1:])
+    in_greetd = bool(os.environ.get("GREETD_SOCK")) or any(
+        arg.lower() == "--greetd" for arg in sys.argv[1:]
+    )
     if in_greetd:
         home_cfg = Path.home() / ".config" / "botyaradm"
         if _is_writable_target(home_cfg):

@@ -148,36 +148,71 @@ def _hold_greeter(label: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     """Главная функция botyaradm."""
-    args = argv if argv is not None else sys.argv[1:]
+    raw_args = argv if argv is not None else sys.argv[1:]
+    # Options are case-insensitive, while values (notably usernames) retain case.
+    args = [((token.split("=", 1)[0].lower() + "=" + token.split("=", 1)[1])
+             if token.startswith("--") and "=" in token else
+             token.lower() if token.startswith("-") else token) for token in raw_args]
+    import argparse
+    cli = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    cli.add_argument("-h", "--help", action="store_true")
+    cli.add_argument("-v", "--version", action="store_true")
+    cli.add_argument("-g", "--greetd", action="store_true")
+    cli.add_argument("-n", "--no-autostart", action="store_true")
+    cli.add_argument("-s", "--settings", action="store_true")
+    cli.add_argument("--setup", "--wizard", action="store_true")
+    cli.add_argument("-m", "--minimal", action="store_true")
+    cli.add_argument("-c", "--config", action="store_true")
+    cli.add_argument("--user")
+    cli.add_argument("--password", action="store_true")
+    cli.add_argument("--no-password", action="store_true")
+    cli.add_argument("--check", action="store_true")
+    cli.add_argument("--uninstall", action="store_true")
+    options, unknown_args = cli.parse_known_args(args)
+    if unknown_args:
+        try:
+            from settings import load_settings, settings_exists
+            from i18n import set_language, tr
+            set_language(load_settings().get("language") if settings_exists() else "en")
+            print(tr("cli_unknown_options", options=" ".join(unknown_args)), file=sys.stderr)
+            print(tr("cli_help"), file=sys.stderr)
+        except Exception:
+            print("botyaradm: unknown option(s): " + " ".join(unknown_args), file=sys.stderr)
+            print("Try --help for usage.", file=sys.stderr)
+        raise SystemExit(2)
 
-    # ─── CLI-справка (-h / --help) — доступна откуда угодно ───
-    if "-h" in args or "--help" in args:
+    if options.help:
         try:
             from i18n import set_language, tr
-            from settings import load_settings
-            set_language(load_settings().get("language"))
+            from settings import load_settings, settings_exists
+            set_language(load_settings().get("language") if settings_exists() else "en")
             print(tr("cli_help"))
         except Exception:
-            print(
-                "Usage: python3 main.py [--greetd] [--no-autostart] [--setup] [--uninstall] [--help]"
-            )
-        sys.exit(0)
-
-    # ─── Полное удаление (--uninstall) — доступно и из GUI-терминала, и из TTY ───
-    if "--uninstall" in args:
+            print("botyaradm: use --help to list available options")
+        return
+    if options.uninstall:
         from uninstaller import run_uninstaller
         sys.exit(run_uninstaller(args))
 
-    force_wizard = "--setup" in args or "--wizard" in args or "-s" in args
-    no_autostart_flag = "--no-autostart" in args or "-n" in args
-    force_password = "--password" in args
-    skip_password = "--no-password" in args
-    if "--version" in args or "-V" in args:
-        print("botyaradm 1.0")
-        return
-    if "--check" in args:
+    force_wizard = options.setup
+    no_autostart_flag = options.no_autostart
+    force_password = options.password
+    skip_password = options.no_password
+    if options.version:
+        import subprocess
+        source_dir = os.path.dirname(os.path.abspath(__file__))
         try:
-            import curses
+            version = subprocess.run(
+                ["git", "-C", source_dir, "describe", "--tags", "--always", "--dirty"],
+                check=True, capture_output=True, text=True, timeout=2,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            version = "development"
+        print(f"botyaradm {version or 'development'}")
+        return
+    if options.check:
+        try:
+            import curses  # noqa: F401
             curses_available = True
         except ImportError:
             curses_available = False
@@ -202,6 +237,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         from auth import get_system_users, verify_password
         from config import (
+            SETTINGS_FILE,
             POWER_OPTION_EXEC,
             SETTINGS_OPTION_EXEC,
             TTY_OPTION_EXEC,
@@ -248,7 +284,52 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     user_settings = load_settings()
-    set_language(user_settings.get("language"))
+    set_language(user_settings.get("language") or "en")
+
+    # Standalone CLI modes intentionally bypass normal menu startup/clearing.
+    if options.config:
+        from cli_tools import edit_settings_file
+        raise SystemExit(edit_settings_file(SETTINGS_FILE))
+
+    if options.settings and not options.minimal:
+        users = get_system_users()
+        sessions = detect_sessions()
+        run_settings_menu(users=users, current_settings=user_settings, available_sessions=sessions)
+        return
+
+    if options.minimal:
+        import getpass
+        try:
+            known_users = get_system_users()
+        except Exception:
+            known_users = []
+        if not known_users:
+            known_users = [os.environ.get("USER") or "user"]
+        configured_user = str(user_settings.get("default_user") or "")
+        selected_user = options.user or (configured_user if configured_user in known_users else known_users[0])
+        if selected_user not in known_users:
+            print(f"botyaradm: user not found: {selected_user}", file=sys.stderr)
+            return
+        needs_password = options.password or (bool(user_settings.get("require_password")) and not options.no_password)
+        if needs_password:
+            from auth import verify_password
+            try:
+                answer = getpass.getpass(f"Password for {selected_user}: ")
+            except (EOFError, KeyboardInterrupt):
+                print("\nCancelled.")
+                return
+            if not verify_password(selected_user, answer):
+                print("Authentication failed.", file=sys.stderr)
+                return
+        print("botyaradm — minimal TTY status")
+        print(f"User: {selected_user}")
+        print(f"Settings file: {SETTINGS_FILE}")
+        for key in ("language", "theme", "require_password", "auto_select_timeout", "default_user"):
+            print(f"{key}: {user_settings.get(key)}")
+        print("\nAvailable DE/WM sessions:")
+        for name, command in detect_sessions():
+            print(f"  {name} [{command}]")
+        return
 
     greetd_mode = is_greetd_mode(args)
     if greetd_mode and not has_greetd_socket():
@@ -349,11 +430,7 @@ def main(argv: list[str] | None = None) -> None:
                 require_password = True
             if skip_password:
                 require_password = False
-            requested_user = next((a.split("=", 1)[1] for a in args if a.startswith("--user=")), None)
-            if "--user" in args:
-                user_index = args.index("--user")
-                if user_index + 1 < len(args):
-                    requested_user = args[user_index + 1]
+            requested_user = options.user
 
             # Выбор пользователя
             if requested_user:

@@ -434,19 +434,24 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
 
         # CLI --help
+        "cli_unknown_options": "Неизвестный параметр: {options}\n\n",
         "cli_help": (
-            "Использование: python3 main.py [параметры]\n\n"
-            "Параметры:\n"
-            "  --greetd         Запуск в режиме greeter для демона greetd ($GREETD_SOCK)\n"
-            "  -n, --no-autostart Отключить таймер автовыбора сессии\n"
-            "  -s, --setup      Принудительно открыть мастер настройки\n"
-            "  --user NAME      Выбрать пользователя (или --user=NAME)\n"
-            "  --password       Всегда запрашивать пароль в этом запуске\n"
-            "  --no-password    Не запрашивать пароль в этом запуске\n"
-            "  --check          Проверить доступность TTY/curses окружения\n"
-            "  -V, --version    Показать версию приложения\n"
-            "  --uninstall      Удалить botyaradm (все способы установки) и настроить DM\n"
-            "  -h, --help       Показать эту справку\n"
+            "Использование: botyaradm [параметры]\n\n"
+            "Параметры (регистр опций не важен; можно комбинировать):\n"
+            "  -h, --help          Показать эту справку (язык из настроек, иначе English)\n"
+            "  -v, --version       Показать версию\n"
+            "  -m, --minimal       Текстовый вывод без очистки экрана и меню curses\n"
+            "  -s, --settings      Открыть только полноэкранные настройки\n"
+            "  -c, --config        Выбрать редактор и открыть settings.json\n"
+            "  -g, --greetd        Режим greetd (только для демона greetd)\n"
+            "  -n, --no-autostart  Отключить таймер автовыбора сессии\n"
+            "      --setup         Запустить мастер первоначальной настройки\n"
+            "      --user NAME     Выбрать пользователя\n"
+            "      --password      Требовать пароль в этом запуске\n"
+            "      --no-password   Не запрашивать пароль в этом запуске\n"
+            "      --check         Проверить наличие curses и интерактивного TTY\n"
+            "      --uninstall     Удалить botyaradm и настроить DM\n"
+            "Примеры: botyaradm -m -n | botyaradm -s | botyaradm -c"
         ),
     },
     "en": {
@@ -769,19 +774,24 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
 
         # CLI --help
+        "cli_unknown_options": "Unknown option(s): {options}\n\n",
         "cli_help": (
-            "Usage: python3 main.py [options]\n\n"
-            "Options:\n"
-            "  --greetd         Run as a greeter for the greetd daemon ($GREETD_SOCK)\n"
-            "  -n, --no-autostart Disable the auto-launch countdown\n"
-            "  -s, --setup      Force-open the initial Setup Wizard\n"
-            "  --user NAME      Select a user (or --user=NAME)\n"
-            "  --password       Require a password for this run\n"
-            "  --no-password    Skip the password prompt for this run\n"
-            "  --check          Check TTY/curses availability\n"
-            "  -V, --version    Show application version\n"
-            "  --uninstall      Uninstall botyaradm (all install methods) & restore DM\n"
-            "  -h, --help       Show this help message\n"
+            "Usage: botyaradm [options]\n\n"
+            "Options (option-name case is ignored; options can be combined):\n"
+            "  -h, --help          Show this help (configured language, otherwise English)\n"
+            "  -v, --version       Show version\n"
+            "  -m, --minimal       Plain-text output; no screen clearing or curses menu\n"
+            "  -s, --settings      Open the full-screen settings menu only\n"
+            "  -c, --config        Pick a terminal editor and open settings.json\n"
+            "  -g, --greetd        Run as a greetd greeter (daemon only)\n"
+            "  -n, --no-autostart  Disable the auto-launch countdown\n"
+            "      --setup         Force-open the initial Setup Wizard\n"
+            "      --user NAME     Select a user\n"
+            "      --password      Require a password for this run\n"
+            "      --no-password   Skip the password prompt for this run\n"
+            "      --check         Check curses and interactive TTY availability\n"
+            "      --uninstall     Uninstall botyaradm and restore the display manager\n"
+            "Examples: botyaradm -m -n | botyaradm -s | botyaradm -c"
         ),
     },
 }
