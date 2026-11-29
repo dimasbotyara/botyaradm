@@ -15,7 +15,15 @@ from typing import Any
 
 from config import LAST_MARKER
 from settings import default_settings, save_settings
-from themes import THEME_ORDER, THEMES, get_theme, init_theme_colors, reset_tty_palette
+from themes import (
+    THEME_ORDER,
+    THEMES,
+    build_theme_picker_options,
+    get_theme,
+    init_theme_colors,
+    reset_tty_palette,
+    resolve_theme_spec,
+)
 
 THEME_PREVIEW_DEBOUNCE_SEC = 0.15
 from tui_utils import (
@@ -578,23 +586,25 @@ def _wizard_main(
 
         elif stage == "theme":
             step_num = 3 if multi_user else 2
-            theme_items = [
-                (THEMES[tid].name, THEMES[tid].description)
-                for tid in THEME_ORDER
-            ]
-            cur_tid = result.get("theme", "botyaradm_classic")
-            init_idx = THEME_ORDER.index(cur_tid) if cur_tid in THEME_ORDER else 0
+            # Случайные режимы + все конкретные темы (как в меню настроек).
+            options = build_theme_picker_options(include_unset=False)
+            specs = [opt[0] for opt in options]
+            theme_items = [(opt[1], opt[2]) for opt in options]
+            preview_ids = [resolve_theme_spec(spec) for spec in specs]
+            cur_tid = str(result.get("theme", "botyaradm_classic"))
+            init_idx = specs.index(cur_tid) if cur_tid in specs else 0
 
             action, idx = _prompt_step(
                 stdscr=stdscr,
                 theme_id=current_theme,
                 step_label=f"Шаг {step_num}/{total_main_steps}",
                 title="Выбери тему оформления:",
-                subtitle="Листай стрелками — цвета меняются в реальном времени!",
+                subtitle="Случайные темы + 39 тем · стрелки — живой предпросмотр!",
                 items=theme_items,
                 initial_idx=init_idx,
                 is_theme_step=True,
                 can_go_back=True,
+                preview_theme_ids=preview_ids,
             )
             if action == "cancel":
                 return None
@@ -602,7 +612,7 @@ def _wizard_main(
                 stage = "password"
                 continue
 
-            result["theme"] = THEME_ORDER[idx]
+            result["theme"] = specs[idx]
             result["setup_completed"] = True
             return result
 
