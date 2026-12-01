@@ -17,6 +17,18 @@ import os
 import sys
 import traceback
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # только для аннотаций — во время работы модуль не нужен
+    from greetd_ipc import GreetdAuthSession
+
+# `tr` нужен почти каждой функции этого файла (сообщения об ошибках входа,
+# подсказки на экране пароля). Импорт на уровне модуля безопасен: i18n не
+# тянет за собой тяжёлых зависимостей и не импортирует main.py, а локальные
+# `from i18n import tr` внутри функций раньше приводили к NameError в тех
+# ветках, где такой импорт забывали.
+from i18n import tr
+
 
 def _session_return_details() -> str:
     """Собирает короткий маркер вида «tty1, boot 1a2b3c4d» для journal."""
@@ -144,6 +156,133 @@ def _hold_greeter(label: str) -> None:
         return
 
     _restart_greeter_process()
+
+
+def _local_user() -> str:
+    """Имя пользователя, которому принадлежит текущий процесс."""
+    try:
+        from auth import get_current_username
+
+        return get_current_username()
+    except Exception:
+        return os.environ.get("USER", "")
+
+
+def _password_expiry_warning(username: str) -> str:
+    """
+    Предупреждение о просроченном пароле для главного меню.
+
+    Причина «верный пароль не принимается нигде» должна быть видна ДО
+    попытки запуска сессии: иначе пользователь видит только «неверный
+    пароль» уже после старта DE/WM.
+    """
+    try:
+        from auth import describe_account_state, get_account_state
+
+        state = get_account_state(username)
+        if state in ("password_expired", "account_expired", "locked", "no_password"):
+            return describe_account_state(state, username)
+    except Exception:
+        pass
+    return ""
+
+
+def _local_fallback_allowed(session: "GreetdAuthSession") -> bool:
+    """
+    Можно ли проверить пароль локально, когда greetd-сессия «пропала».
+
+    Разрешаем только при явных признаках потерянной сессии:
+      • failure_kind == "stale" ("no session under configuration");
+      • либо отказ, случившийся ДО отправки пароля (state == "error" и сессия
+        ещё ни разу не просила ввод) — это не «неверный пароль», а
+        сломанное состояние IPC/PAM.
+
+    Проверка через локальный PAM даёт честный ответ, спасая от бесконечного
+    «неверный пароль» на заведомо верном пароле. Неверный пароль при этом
+    остаётся неверным — ложного входа не будет.
+    """
+    return session.failure_kind in ("stale", "error") or session.error_type in (
+        "ipc_error",
+        "",
+    )
+
+
+def _local_auth_failure_reason(username: str, answer: str) -> str:
+    """
+    Объясняет отказ локальной проверки пароля (menu.py зовёт это из формы).
+
+    Повторно проверяет пароль через подробный API: интересна не только
+    «правильность», но и состояние учётной записи (просрочен/заблокирован).
+    """
+    try:
+        from auth import get_account_state, verify_password_result
+
+        check = verify_password_result(username, answer)
+        if check.ok:
+            # Пароль верный, но вход всё равно не состоялся — значит дело в
+            # состоянии учётной записи, а не в пароле.
+            state = get_account_state(username)
+            if state != "ok":
+                from auth import describe_account_state
+
+                return describe_account_state(state, username) or tr("pwd_invalid")
+            return ""
+        text = check.message(username)
+        return text if text != tr("pwd_invalid") else tr("pwd_invalid")
+    except Exception:
+        return tr("pwd_invalid")
+
+
+def _can_change_password(username: str) -> bool:
+    """
+    Может ли этот процесс сменить пароль указанному пользователю.
+
+    PAM (unix_chkpwd) позволяет обычному пользователю проверять и менять
+    только свой пароль; чужие — лишь root. В режиме greetd botyaradm
+    работает от имени greeter, поэтому экран смены пароля там показывать
+    бессмысленно: просроченный пароль всё равно меняет сам greetd в рамках
+    PAM-сессии (worker.rs вызывает pam_chauthtok при PAM_NEW_AUTHTOK_REQD).
+    """
+    try:
+        return os.geteuid() == 0 or username == _local_user()
+    except Exception:
+        return False
+
+
+def _greetd_notice(require_password: bool) -> str | None:
+    """
+    Пояснение над полем пароля, если его запрашивает сам greetd.
+
+    Пользователь выключил «Запрашивать пароль при входе», а форма всё равно
+    появилась — значит в /etc/pam.d/greetd нет хука pam_nopasswd.py (его
+    ставит greetd-install.sh). Вместо молчаливого вопроса объясняем это.
+    """
+    if require_password:
+        return None
+    try:
+        from pathlib import Path
+
+        pam_file = Path("/etc/pam.d/greetd")
+        if pam_file.is_file() and "pam_nopasswd.py" in pam_file.read_text(
+            encoding="utf-8", errors="replace"
+        ):
+            return None
+    except Exception:
+        pass
+    return tr("pwd_greetd_hook_missing")
+
+
+def _tty_hint() -> str:
+    """Подсказка на экране пароля: куда ведёт Esc в режиме greetd."""
+    try:
+        from vt_utils import current_vt_number, pick_tty_target
+
+        target = pick_tty_target(current_vt_number())
+        if target is None:
+            return tr("pwd_hints")
+        return tr("pwd_hints_tty", vt=target)
+    except Exception:
+        return tr("pwd_hints")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -355,6 +494,7 @@ def main(argv: list[str] | None = None) -> None:
         )
         from settings import is_setup_completed, load_settings
         from settings_menu import run_settings_menu
+        from tty_session import leave_greeter_to_tty, open_tty_session
         from setup_wizard import run_setup_wizard
         from themes import effective_theme_id, reset_tty_palette
         from tui_utils import BORDER_STYLE_IDS, clear_terminal
@@ -593,24 +733,46 @@ def main(argv: list[str] | None = None) -> None:
             gs = GreetdAuthSession()
             try:
                 auth_state = gs.begin(selected_user)
-                if auth_state == "error":
-                    print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=gs.error_text)), file=sys.stderr)
+                if auth_state == "error" and not gs.retryable:
+                    print(pal.paint("error", gs.failure_message()), file=sys.stderr)
                     raise SystemExit(1)
                 if auth_state == "ready" and require_password:
-                    if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                    if not verify_minimal_password(
+                        selected_user,
+                        verify_password,
+                        user_settings,
+                        color_mode=color_mode,
+                        on_auth_failure=_local_auth_failure_reason,
+                        offer_password_change=_can_change_password(selected_user),
+                    ):
                         gs.cancel()
                         raise SystemExit(1)
                 while gs.state in ("prompt_secret", "prompt_visible"):
                     is_vis = gs.state == "prompt_visible"
                     lbl = gs.prompt_text.rstrip(": ").strip() if is_vis else None
+
+                    def _submit(_u: str, ans: str) -> bool:
+                        try:
+                            st = gs.submit(ans)
+                        except GreetdError:
+                            return False
+                        return st in ("ready", "prompt_secret", "prompt_visible")
+
+                    def _reason(_u: str, _ans: str) -> str:
+                        if gs.password_expired:
+                            return tr("auth_state_password_expired").format(user=selected_user)
+                        return gs.failure_message()
+
                     ok_step = verify_minimal_password(
                         selected_user,
-                        lambda _u, ans: gs.submit(ans) in ("ready", "prompt_secret", "prompt_visible"),
+                        _submit,
                         user_settings,
                         color_mode=color_mode,
                         echo_input=is_vis,
                         prompt_label=lbl,
                         max_attempts=1,
+                        on_auth_failure=_reason,
+                        offer_password_change=_can_change_password(selected_user),
                     )
                     if not ok_step:
                         gs.cancel()
@@ -623,7 +785,14 @@ def main(argv: list[str] | None = None) -> None:
                 gs.close()
             return
 
-        if require_password and not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+        if require_password and not verify_minimal_password(
+            selected_user,
+            verify_password,
+            user_settings,
+            color_mode=color_mode,
+            on_auth_failure=_local_auth_failure_reason,
+            offer_password_change=_can_change_password(selected_user),
+        ):
             raise SystemExit(1)
         launch(exec_cmd, display_name, username=selected_user)
         return
@@ -670,30 +839,59 @@ def main(argv: list[str] | None = None) -> None:
                 except GreetdError as exc:
                     print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=exc.description)), file=sys.stderr)
                     raise SystemExit(1)
-                if auth_state == "error":
-                    print(pal.paint("error", tr("greetd_auth_failed", user=selected_user, err=greetd_session.error_text)), file=sys.stderr)
+                if auth_state == "error" and not greetd_session.retryable:
+                    print(pal.paint("error", greetd_session.failure_message()), file=sys.stderr)
                     raise SystemExit(1)
                 if auth_state == "ready" and require_password:
-                    if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                    if not verify_minimal_password(
+                        selected_user,
+                        verify_password,
+                        user_settings,
+                        color_mode=color_mode,
+                        on_auth_failure=_local_auth_failure_reason,
+                        offer_password_change=_can_change_password(selected_user),
+                    ):
                         greetd_session.cancel()
                         raise SystemExit(1)
                 while greetd_session.state in ("prompt_secret", "prompt_visible"):
                     is_vis = greetd_session.state == "prompt_visible"
                     lbl = greetd_session.prompt_text.rstrip(": ").strip() if is_vis else None
+
+                    def _submit(_u: str, ans: str, _gs=greetd_session) -> bool:
+                        try:
+                            st = _gs.submit(ans)
+                        except GreetdError:
+                            return False
+                        return st in ("ready", "prompt_secret", "prompt_visible")
+
+                    def _reason(_u: str, _ans: str, _gs=greetd_session) -> str:
+                        if _gs.password_expired:
+                            return tr("auth_state_password_expired").format(user=selected_user)
+                        return _gs.failure_message()
+
                     ok_step = verify_minimal_password(
                         selected_user,
-                        lambda _u, ans: greetd_session.submit(ans) in ("ready", "prompt_secret", "prompt_visible"),
+                        _submit,
                         user_settings,
                         color_mode=color_mode,
                         echo_input=is_vis,
                         prompt_label=lbl,
                         max_attempts=1,
+                        on_auth_failure=_reason,
+                        offer_password_change=_can_change_password(selected_user),
                     )
                     if not ok_step:
                         greetd_session.cancel()
                         raise SystemExit(1)
             elif require_password and not options.dry_run:
-                if not verify_minimal_password(selected_user, verify_password, user_settings, color_mode=color_mode):
+                if not verify_minimal_password(
+                    selected_user,
+                    verify_password,
+                    user_settings,
+                    color_mode=color_mode,
+                    on_auth_failure=_local_auth_failure_reason,
+                    offer_password_change=_can_change_password(selected_user),
+                ):
                     raise SystemExit(1)
 
             raw_sessions = detect_sessions()
@@ -811,6 +1009,7 @@ def main(argv: list[str] | None = None) -> None:
         # ─── Шаг 3 & 4: Выбор пользователя + Авторизация + Главное меню ───
         is_first_menu_show = True
         menu_error = ""
+        expiry_warned_for: set[str] = set()
 
         while True:
             theme_id = effective_theme_id(user_settings)
@@ -848,26 +1047,48 @@ def main(argv: list[str] | None = None) -> None:
                 default_user = str(user_settings.get("default_user", users[0]))
                 selected_user = default_user if default_user in users else users[0]
 
+            if selected_user not in expiry_warned_for:
+                expiry_warned_for.add(selected_user)
+                warning = _password_expiry_warning(selected_user)
+                if warning and not menu_error:
+                    menu_error = warning
+
+            # Объяснение, почему Esc не смог увести в TTY. Живёт между
+            # попытками входа: показывается прямо над полем пароля — иначе
+            # человек видит ту же форму ввода и решает, что Esc «не работает».
+            if "leave_notice" not in locals():
+                leave_notice = ""
+
             # Авторизация: через greetd IPC (если активен greetd) или локально PAM / su
             if greetd_session is not None:
+                # Esc на экране входа означает «выйти в настоящий TTY», а не
+                # «показать ту же форму пароля снова» (см. tty_session.py).
+                leave_to_tty_requested = False
+                # Сколько раз мы уже спасали вход локальной проверкой пароля.
+                # Ограничение не даёт зациклиться, если greetd сломан совсем:
+                # иначе «локально верный пароль → новый begin → снова stale»
+                # крутился бы бесконечно.
+                local_fallbacks_left = 2
+
+                def _request_tty_leave() -> None:
+                    nonlocal leave_to_tty_requested
+                    leave_to_tty_requested = True
+
                 try:
                     auth_state = greetd_session.begin(selected_user)
                 except GreetdError as exc:
-                    clear_terminal()
+                    # Без greetd-сессии гриттер бесполезен: не уходим в голый
+                    # tty, а объясняем причину и перезапускаем экран входа.
                     _hold_greeter(
                         tr("greetd_auth_failed", user=selected_user, err=exc.description)
                     )
                     return
 
-                if auth_state == "error":
-                    clear_terminal()
-                    err_text = tr(
-                        "greetd_auth_failed",
-                        user=selected_user,
-                        err=greetd_session.error_text,
-                    )
-                    print(err_text, file=sys.stderr)
-                    _hold_greeter(err_text)
+                if auth_state == "error" and not greetd_session.retryable:
+                    # Причина известна точно (пароль просрочен / учётка
+                    # заблокирована / сломан IPC) — показываем её, а не сухое
+                    # «ошибка авторизации».
+                    _hold_greeter(greetd_session.failure_message())
                     return
 
                 # Если PAM в greetd беспарольный (ready сразу), но в настройках
@@ -879,14 +1100,20 @@ def main(argv: list[str] | None = None) -> None:
                         theme_id=theme_id,
                         verify_fn=verify_password,
                         user_settings=user_settings,
+                        on_auth_failure=_local_auth_failure_reason,
+                        offer_password_change=_can_change_password(selected_user),
+                        tty_hint=_tty_hint(),
+                        on_escape=_request_tty_leave,
                     )
                     if not authenticated:
                         greetd_session.cancel()
-                        is_first_menu_show = False
-                        continue
+                        leave_to_tty_requested = True
 
                 auth_cancelled = False
-                while greetd_session.state in ("prompt_secret", "prompt_visible"):
+                while not leave_to_tty_requested and greetd_session.state in (
+                    "prompt_secret",
+                    "prompt_visible",
+                ):
                     is_visible = greetd_session.state == "prompt_visible"
                     raw_label = greetd_session.prompt_text.rstrip(": ").strip()
                     custom_label = raw_label if (is_visible and raw_label) else None
@@ -896,27 +1123,74 @@ def main(argv: list[str] | None = None) -> None:
                             st = greetd_session.submit(answer)
                         except GreetdError:
                             return False
-                        if st in ("ready", "prompt_secret", "prompt_visible"):
+                        # PAM мог попросить ещё один ответ (например, «Retype
+                        # new password:» после смены просроченного пароля) —
+                        # тогда форма просто продолжает запрос.
+                        return st in ("ready", "prompt_secret", "prompt_visible")
+
+                    def _verify_answer(_username: str, answer: str) -> bool:
+                        """
+                        Отправляет ответ в greetd; если PAM-сессия уже
+                        разобрана («no session under configuration»), пароль
+                        всё равно проверяем локально — чтобы не застрять в
+                        бесконечном «неверный пароль» на живом пароле.
+                        """
+                        if not _verify_via_greetd(_username, answer):
+                            nonlocal local_fallbacks_left
+                            if local_fallbacks_left <= 0:
+                                return False
+                            if not _local_fallback_allowed(greetd_session):
+                                return False
+                            if not verify_password(_username, answer):
+                                return False
+                            local_fallbacks_left -= 1
+                            # Пароль верный, а PAM-сессия greetd уже разобрана —
+                            # готовим новую, чтобы сессию можно было запустить.
+                            try:
+                                greetd_session.begin(_username)
+                            except GreetdError:
+                                pass
                             return True
-                        try:
-                            greetd_session.begin(selected_user)
-                        except GreetdError:
-                            pass
-                        return False
+                        return True
+
+                    def _greetd_failure_reason(_username: str, _answer: str) -> str:
+                        if greetd_session.password_expired:
+                            template = tr("auth_state_password_expired")
+                            try:
+                                return template.format(user=selected_user)
+                            except (KeyError, ValueError):
+                                return template
+                        return greetd_session.failure_message()
 
                     theme_id = effective_theme_id(user_settings)
                     step_ok = show_password_prompt(
                         username=selected_user,
                         theme_id=theme_id,
-                        verify_fn=_verify_via_greetd,
+                        verify_fn=_verify_answer,
                         user_settings=user_settings,
                         echo_input=is_visible,
                         prompt_label=custom_label,
+                        on_auth_failure=_greetd_failure_reason,
+                        offer_password_change=_can_change_password(selected_user),
+                        tty_hint=_tty_hint(),
+                        on_escape=_request_tty_leave,
+                        notice=leave_notice or _greetd_notice(require_password),
                     )
                     if not step_ok:
                         greetd_session.cancel()
                         auth_cancelled = True
                         break
+
+                if leave_to_tty_requested:
+                    ok_tty, tty_err = leave_greeter_to_tty(greetd_session, selected_user)
+                    if ok_tty:
+                        return
+                    # Не вышло переключить консоль — объясняем причину прямо
+                    # над полем пароля (см. notice= ниже), а не молча
+                    # показываем ту же самую форму ввода.
+                    leave_notice = tty_err or tr("tty_no_console")
+                    is_first_menu_show = False
+                    continue
 
                 if auth_cancelled:
                     is_first_menu_show = False
@@ -928,15 +1202,13 @@ def main(argv: list[str] | None = None) -> None:
                     theme_id=theme_id,
                     verify_fn=verify_password,
                     user_settings=user_settings,
+                    on_auth_failure=_local_auth_failure_reason,
+                    offer_password_change=_can_change_password(selected_user),
                 )
                 if not authenticated:
                     clear_terminal()
-                    if greetd_session is not None:
-                        # greetd owns the VT; cancellation must leave its greeter alive.
-                        _hold_greeter(tr("greetd_auth_cancelled"))
-                        continue
-                    # Outside greetd ESC means leave the application and return
-                    # control to the caller's TTY shell, not redraw the app menu.
+                    # Вне greetd Esc — это выход из приложения обратно в
+                    # вызывающий TTY (а не повторная отрисовка меню).
                     return
 
             # ─── Шаг 5: Главное меню ([w] Настройки, [p] Питание) ───
@@ -963,9 +1235,17 @@ def main(argv: list[str] | None = None) -> None:
 
                 if result is None:
                     if greetd_session is not None:
+                        # Esc / q в главном меню: как и на экране пароля, это
+                        # выход в настоящий TTY, а не повторная авторизация
+                        # (иначе пользователь снова видел форму пароля).
                         greetd_session.cancel()
-                        reauthenticate_needed = True
-                        break
+                        ok_tty, tty_err = leave_greeter_to_tty(
+                            greetd_session, selected_user
+                        )
+                        if ok_tty:
+                            return
+                        menu_error = tty_err or ""
+                        continue
                     if not options.no_clear:
                         clear_terminal()
                     return
@@ -1021,6 +1301,18 @@ def main(argv: list[str] | None = None) -> None:
                     continue
 
                 # ─── Шаг 6: Запуск выбранной сессии ───
+                if greetd_session is not None and exec_cmd == TTY_OPTION_EXEC:
+                    # «Продолжить в TTY» — это настоящая консоль: greetd
+                    # создаёт новую PAM-сессию выбранного пользователя и
+                    # запускает его login-shell на свободном VT.
+                    ok_tty, tty_err = open_tty_session(
+                        greetd_session, selected_user, display_name=display_name
+                    )
+                    if ok_tty:
+                        return
+                    menu_error = tty_err or ""
+                    continue
+
                 if greetd_session is not None:
                     ok, launch_err = launch_greetd(
                         greetd_session,

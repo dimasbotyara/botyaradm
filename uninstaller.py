@@ -82,6 +82,10 @@ class DetectedInstallation:
     greetd_backup: Path | None = None
     greetd_service_enabled: bool = False
     polkit_rule: Path | None = None
+    #: /etc/pam.d/greetd, если в нём стоит наш хук pam_nopasswd.py
+    pam_hook: Path | None = None
+    #: /etc/pam.d/greetd.bak.botyaradm — оригинальный PAM-стек
+    pam_backup: Path | None = None
     greetd_dropins: list[Path] = field(default_factory=list)
     systemd_service: Path | None = None
     getty_autologin_files: list[Path] = field(default_factory=list)
@@ -174,6 +178,8 @@ _MSG: dict[str, dict[str, str]] = {
         "step_greetd_restore": "[+] Восстановлен конфиг /etc/greetd/config.toml",
         "step_greetd_disable": "[+] Сервис greetd отключён",
         "step_polkit_rm": "[+] Удалено правило Polkit: {path}",
+        "item_pam_hook": "PAM-хук входа без пароля ({path})",
+        "step_pam_hook_rm": "[+] Восстановлен исходный PAM-стек greetd: {path}",
         "step_greetd_dropin_rm": "[+] Удалён drop-in greetd.service: {path}",
         "step_systemd_rm": "[+] Отключён и удалён сервис botyaradm.service",
         "step_getty_rm": "[+] Удалён автологин getty@tty1 ({path})",
@@ -225,6 +231,8 @@ _MSG: dict[str, dict[str, str]] = {
         "step_greetd_restore": "[+] Restored /etc/greetd/config.toml",
         "step_greetd_disable": "[+] Disabled greetd service",
         "step_polkit_rm": "[+] Removed Polkit rule: {path}",
+        "item_pam_hook": "Passwordless-login PAM hook ({path})",
+        "step_pam_hook_rm": "[+] Restored original greetd PAM stack: {path}",
         "step_greetd_dropin_rm": "[+] Removed greetd.service drop-in: {path}",
         "step_systemd_rm": "[+] Disabled and removed botyaradm.service",
         "step_getty_rm": "[+] Removed getty@tty1 autologin ({path})",
@@ -648,6 +656,20 @@ def detect_installation() -> DetectedInstallation:
             break
 
     info.greetd_service_enabled = _is_greetd_service_enabled()
+
+    # PAM-хук «вход без пароля» (его добавляет greetd-install.sh):
+    #  /etc/pam.d/greetd + строка pam_nopasswd.py + бэкап оригинального стека.
+    pam_service = Path("/etc/pam.d/greetd")
+    pam_backup = Path("/etc/pam.d/greetd.bak.botyaradm")
+    try:
+        if pam_service.is_file() and "pam_nopasswd.py" in pam_service.read_text(
+            encoding="utf-8", errors="replace"
+        ):
+            info.pam_hook = pam_service
+            if pam_backup.is_file():
+                info.pam_backup = pam_backup
+    except OSError:
+        pass
 
     polkit_rule = Path("/etc/polkit-1/rules.d/50-botyaradm-greetd.rules")
     try:
@@ -1105,6 +1127,47 @@ def run_uninstaller(argv: list[str] | None = None) -> int:
         res_pk = priv.run_root(["test", "-f", str(polkit_path)])
         if res_pk.returncode == 0 and priv.remove_path(polkit_path):
             print(_m(lang, "step_polkit_rm", path=polkit_path))
+
+    # 5.2 PAM-хук «вход без пароля»: возвращаем оригинальный /etc/pam.d/greetd.
+    # Если бэкапа нет, аккуратно вырезаем только наши строки — файл PAM нельзя
+    # удалять целиком, иначе greetd перестанет запускаться («PAM service missing»).
+    pam_service = Path("/etc/pam.d/greetd")
+    pam_backup = Path("/etc/pam.d/greetd.bak.botyaradm")
+    hooked = False
+    if info.pam_hook or os.geteuid() == 0:
+        try:
+            hooked = pam_service.is_file() and "pam_nopasswd.py" in pam_service.read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            hooked = False
+    if hooked:
+        restored = False
+        if pam_backup.is_file():
+            try:
+                original = pam_backup.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                original = ""
+            if original and priv.write_root_file(pam_service, original, 0o644):
+                priv.remove_path(pam_backup)
+                restored = True
+        if not restored:
+            # Бэкапа нет (или он пуст) — вырезаем только свои строки: удалять
+            # файл PAM нельзя, иначе greetd не запустится («PAM service missing»).
+            try:
+                current = pam_service.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                current = ""
+            keep = [
+                line
+                for line in current.splitlines(keepends=True)
+                if "pam_nopasswd.py" not in line
+                and "botyaradm: вход без пароля" not in line
+                and "Управляется greetd-install.sh" not in line
+            ]
+            if "".join(keep) != current:
+                priv.write_root_file(pam_service, "".join(keep), 0o644)
+        print(_m(lang, "step_pam_hook_rm", path=pam_service))
 
     # Наши drop-in'ы для greetd.service (restart.conf / vt.conf)
     if info.greetd_dropins or info.greetd_configured:

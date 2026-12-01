@@ -420,6 +420,202 @@ def show_user_menu(
 # ─── 2. Запрос пароля ─────────────────────────────────
 
 
+def _password_change_screen(
+    stdscr: "curses.window",
+    username: str,
+    theme_id: str,
+    user_settings: dict[str, Any] | None,
+    echo_input: bool,
+    tty_hint: str | None,
+) -> bool:
+    """
+    Экран смены просроченного пароля (F2 на экране входа).
+
+    Возвращает True, если пароль удалось сменить: тогда вызывающий код
+    начинает вход заново — уже с новым паролем.
+    """
+    from password_change import change_password
+
+    cfg = user_settings or {}
+    if "language" in cfg:
+        set_language(cfg.get("language"))
+    show_borders = bool(cfg.get("show_borders", SHOW_BORDERS))
+    bstyle = get_border_style(str(cfg.get("border_style", BORDER_STYLE)))
+    pointer_style = str(cfg.get("pointer_style", POINTER_STYLE))
+    show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+
+    try:
+        curses.curs_set(1)
+    except curses.error:
+        pass
+    if hasattr(curses, "set_escdelay"):
+        try:
+            curses.set_escdelay(25)
+        except curses.error:
+            pass
+    stdscr.keypad(True)
+    timeout_ms = 1000
+    stdscr.timeout(timeout_ms)
+    applied_theme = effective_theme_id(cfg) if cfg else theme_id
+    attrs = init_theme_colors(applied_theme, stdscr)
+
+    fields = [tr("pwd_change_old_label"), tr("pwd_change_new_label"), tr("pwd_change_again_label")]
+    values = ["", "", ""]
+    active = 0
+    error_msg = ""
+    checking = False
+
+    while True:
+        desired_theme = effective_theme_id(cfg) if cfg else theme_id
+        if desired_theme != applied_theme:
+            attrs = init_theme_colors(desired_theme, stdscr)
+            applied_theme = desired_theme
+
+        stdscr.erase()
+        max_y, max_x = stdscr.getmaxyx()
+        if max_y < 9 or max_x < 34:
+            safe_addstr(stdscr, 0, 0, tr("pwd_short"), attrs["greeting"])
+            stdscr.refresh()
+        else:
+            box_w = min(74, max_x - 2)
+            inner_w = box_w - 2
+            left = max(1, (max_x - box_w) // 2)
+            total_h = 12
+            y = max(0, (max_y - total_h) // 2)
+
+            heading_ptr = format_heading_pointer(pointer_style)
+            safe_addstr(stdscr, y, left, heading_ptr, attrs["accent"])
+            safe_addstr(
+                stdscr,
+                y,
+                left + len(heading_ptr),
+                truncate(tr("pwd_change_heading", user=username), box_w - len(heading_ptr)),
+                attrs["greeting"],
+            )
+            y += 2
+
+            if show_borders:
+                safe_addstr(stdscr, y, left, format_box_top(box_w, bstyle, title=tr("pwd_change_box_title")), attrs["border"])
+            else:
+                safe_addstr(stdscr, y, left, f"  {tr('pwd_change_box_title')}", attrs["dim"])
+            y += 1
+
+            cursor_y = y
+            cursor_x = left + 1
+            for idx, label in enumerate(fields):
+                prefix = f"  {label}: "
+                masked = values[idx] if echo_input else "*" * len(values[idx])
+                line_attr = attrs["accent"] if idx == active else attrs["dim"]
+                if show_borders:
+                    safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
+                safe_addstr(stdscr, y, left + 1, prefix, line_attr)
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left + 1 + len(prefix),
+                    truncate(masked, max(1, inner_w - len(prefix))).ljust(max(0, inner_w - len(prefix))),
+                    attrs["greeting"],
+                )
+                if show_borders:
+                    safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])
+                if idx == active:
+                    cursor_y = y
+                    cursor_x = min(left + box_w - 2, left + 1 + len(prefix) + len(masked))
+                y += 1
+
+            if show_borders:
+                safe_addstr(stdscr, y, left, format_box_bottom(box_w, bstyle), attrs["border"])
+            y += 1
+
+            if checking:
+                safe_addstr(stdscr, y, left, truncate(tr("pwd_change_checking"), box_w), attrs["countdown"])
+            elif error_msg:
+                safe_addstr(stdscr, y, left, truncate(f" [!] {error_msg}", box_w), attrs["error"])
+            else:
+                safe_addstr(stdscr, y, left, truncate(tr("pwd_change_rules_hint"), box_w), attrs["dim"])
+            y += 1
+
+            if show_hints:
+                safe_addstr(
+                    stdscr,
+                    y,
+                    left,
+                    truncate(tty_hint or tr("pwd_change_hints"), box_w),
+                    attrs["dim"],
+                )
+
+            try:
+                stdscr.move(cursor_y, cursor_x)
+            except curses.error:
+                pass
+            stdscr.refresh()
+
+        if checking:
+            if not values[1]:
+                checking = False
+                error_msg = tr("pwd_change_empty")
+                continue
+            if values[1] != values[2]:
+                checking = False
+                error_msg = tr("pwd_change_mismatch")
+                values[1] = values[2] = ""
+                active = 1
+                continue
+            ok, err = change_password(username, values[0], values[1])
+            checking = False
+            if ok:
+                return True
+            error_msg = err or tr("pwd_change_failed", err="")
+            values[0] = ""
+            active = 1
+            continue
+
+        key = stdscr.getch()
+        if key == curses.ERR:
+            continue
+        if key == curses.KEY_RESIZE:
+            continue
+        if key == 27:
+            key = decode_escape_sequence(stdscr, timeout_ms)
+            if key == curses.ERR:
+                continue
+        if key == 3:
+            raise KeyboardInterrupt
+        if key == 27:
+            return False
+        if key in (curses.KEY_UP, curses.KEY_BTAB):
+            active = (active - 1) % len(fields)
+            error_msg = ""
+            continue
+        if key in (curses.KEY_DOWN, 9):  # Tab
+            active = (active + 1) % len(fields)
+            error_msg = ""
+            continue
+        if key in (curses.KEY_ENTER, 10, 13):
+            if active < len(fields) - 1:
+                active += 1
+                error_msg = ""
+            else:
+                checking = True
+                error_msg = ""
+            continue
+        if key in (curses.KEY_BACKSPACE, 127, 8):
+            if values[active]:
+                values[active] = values[active][:-1]
+            error_msg = ""
+            continue
+        if key == 21:  # Ctrl+U
+            values[active] = ""
+            error_msg = ""
+            continue
+        if 32 <= key <= 126 or key >= 160:
+            try:
+                values[active] += chr(key)
+            except ValueError:
+                continue
+            error_msg = ""
+
+
 def _password_prompt_main(
     stdscr: "curses.window",
     username: str,
@@ -428,6 +624,11 @@ def _password_prompt_main(
     user_settings: dict[str, Any] | None = None,
     echo_input: bool = False,
     prompt_label: str | None = None,
+    on_auth_failure: Callable[[str, str], str] | None = None,
+    offer_password_change: bool = False,
+    tty_hint: str | None = None,
+    on_escape: Callable[[], None] | None = None,
+    notice: str | None = None,
 ) -> bool:
     """Экран ввода системного пароля с маскировкой звёздочками (или видимым вводом для 2FA)."""
     cfg = user_settings or {}
@@ -462,6 +663,9 @@ def _password_prompt_main(
     password = ""
     error_msg = ""
     checking = False
+    hint_text = tty_hint or tr("pwd_hints")
+    if offer_password_change:
+        hint_text = f"{hint_text}  [F2] {tr('pwd_change_short')}"
 
     while True:
         desired_theme = effective_theme_id(cfg) if cfg else theme_id
@@ -498,6 +702,13 @@ def _password_prompt_main(
                 attrs["greeting"],
             )
             y += 2
+
+            if notice:
+                # Пояснение над полем ввода: в режиме greetd пароль спрашивает
+                # сам greetd, и без этого никак не понять, почему форма ввода
+                # появилась при выключенной настройке.
+                safe_addstr(stdscr, y, left, truncate(notice, box_w), attrs["countdown"])
+                y += 1
 
             if show_borders:
                 safe_addstr(
@@ -577,7 +788,7 @@ def _password_prompt_main(
                         stdscr,
                         y,
                         left,
-                        truncate(tr("pwd_hints"), box_w),
+                        truncate(hint_text, box_w),
                         attrs["dim"],
                     )
 
@@ -592,8 +803,15 @@ def _password_prompt_main(
             checking = False
             if ok:
                 return True
+            if on_auth_failure is not None:
+                try:
+                    reason = on_auth_failure(username, password)
+                except Exception:
+                    reason = ""
+                error_msg = reason or tr("pwd_invalid")
+            else:
+                error_msg = tr("pwd_invalid")
             password = ""
-            error_msg = tr("pwd_invalid")
             continue
 
         key = stdscr.getch()
@@ -608,7 +826,30 @@ def _password_prompt_main(
         if key == 3:
             raise KeyboardInterrupt
         if key == 27:
+            # Esc — это выход в настоящий TTY (если он разрешён), а не
+            # повторная отрисовка этой же формы. В режиме greetd вызывающий
+            # код сам решает, как переключить консоль (on_escape).
+            if on_escape is not None:
+                try:
+                    on_escape()
+                except Exception:
+                    pass
             return False
+        if key == curses.KEY_F2 and offer_password_change:
+            if _password_change_screen(
+                stdscr,
+                username,
+                theme_id,
+                user_settings,
+                echo_input,
+                tty_hint,
+            ):
+                # Пароль сменён — проверяем вход заново, уже новым паролем.
+                password = ""
+                error_msg = tr("pwd_change_done")
+                continue
+            error_msg = ""
+            continue
         if key in (curses.KEY_ENTER, 10, 13):
             checking = True
             error_msg = ""
@@ -639,8 +880,28 @@ def show_password_prompt(
     user_settings: dict[str, Any] | None = None,
     echo_input: bool = False,
     prompt_label: str | None = None,
+    on_auth_failure: Callable[[str, str], str] | None = None,
+    offer_password_change: bool = False,
+    tty_hint: str | None = None,
+    on_escape: Callable[[], None] | None = None,
+    notice: str | None = None,
 ) -> bool:
-    """Показывает окно ввода пароля. Возвращает True при успешной проверке."""
+    """
+    Показывает окно ввода пароля. Возвращает True при успешной проверке.
+
+    on_auth_failure(username, answer) -> текст ошибки: вызывающий код может
+    объяснить причину отказа («пароль просрочен», «учётка заблокирована»),
+    вместо всегда одинакового «неверный пароль».
+
+    offer_password_change=True добавляет прямо на экран входа смену
+    просроченного пароля (клавиша F2) — именно она лечит случай, когда
+    верный пароль не принимают ни дисплей-менеджер, ни SSH.
+
+    tty_hint подменяет подсказку про Esc (в greetd Esc ведёт в настоящий TTY).
+
+    notice — необязательная строка-пояснение над полем ввода (например, что
+    пароль запрашивает сам greetd, а не botyaradm).
+    """
     try:
         locale.setlocale(locale.LC_ALL, "")
     except locale.Error:
@@ -654,6 +915,11 @@ def show_password_prompt(
         user_settings,
         echo_input,
         prompt_label,
+        on_auth_failure,
+        offer_password_change,
+        tty_hint,
+        on_escape,
+        notice,
     )
 
 

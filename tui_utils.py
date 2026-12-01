@@ -68,13 +68,59 @@ def truncate(text: str, width: int) -> str:
     return text[: width - 3] + "..."
 
 
+#: SS3-последовательности функциональных клавиш (xterm: ^[OP … ^[OS).
+_SS3_FKEYS = {
+    "P": curses.KEY_F1,
+    "Q": curses.KEY_F2,
+    "R": curses.KEY_F3,
+    "S": curses.KEY_F4,
+}
+
+#: CSI-последовательности вида ^[[<n>~ (VT100/linux console/xterm).
+_CSI_TILDE_KEYS = {
+    "1": curses.KEY_HOME,
+    "2": curses.KEY_IC,
+    "3": curses.KEY_DC,
+    "4": curses.KEY_END,
+    "5": curses.KEY_PPAGE,
+    "6": curses.KEY_NPAGE,
+    "7": curses.KEY_HOME,
+    "8": curses.KEY_END,
+    "11": curses.KEY_F1,
+    "12": curses.KEY_F2,
+    "13": curses.KEY_F3,
+    "14": curses.KEY_F4,
+    "15": curses.KEY_F5,
+    "17": curses.KEY_F6,
+    "18": curses.KEY_F7,
+    "19": curses.KEY_F8,
+    "20": curses.KEY_F9,
+    "21": curses.KEY_F10,
+    "23": curses.KEY_F11,
+    "24": curses.KEY_F12,
+}
+
+
+def _drain_input(stdscr: "curses.window") -> None:
+    """Выбрасывает остаток нераспознанной escape-последовательности."""
+    while stdscr.getch() != curses.ERR:
+        pass
+
+
 def decode_escape_sequence(
     stdscr: "curses.window",
     timeout_ms: int,
 ) -> int:
     """
     Различает реальное нажатие Esc (возвращает 27) и escape-последовательности
-    терминала (CSI ^[[A / ^[[B, SS3 ^[OA / ^[OB и др.).
+    терминала.
+
+    Поддерживаются стрелки (CSI ^[[A и SS3 ^[OA), Home/End, Ins/Del, PgUp/PgDn
+    и функциональные клавиши F1–F12 — и в «правильном» виде ^[[12~, и в
+    SS3-виде ^[OQ (так xterm присылает F1–F4 в режиме application cursor keys).
+
+    Без этого F2 на экране входа не срабатывала: последовательность ^[OQ
+    съедалась как «неизвестная», а её хвост «Q» попадал в поле пароля.
     """
     stdscr.nodelay(True)
     try:
@@ -82,8 +128,10 @@ def decode_escape_sequence(
         if ch1 == curses.ERR:
             return 27
 
-        if ch1 in (ord("["), ord("O")):
+        if ch1 == ord("O"):
             ch2 = stdscr.getch()
+            if ch2 == curses.ERR:
+                return curses.ERR
             if ch2 == ord("A"):
                 return curses.KEY_UP
             if ch2 == ord("B"):
@@ -96,16 +144,42 @@ def decode_escape_sequence(
                 return curses.KEY_HOME
             if ch2 == ord("F"):
                 return curses.KEY_END
-            if ch2 in (ord("5"), ord("6")):
-                ch3 = stdscr.getch()
-                if ch3 == ord("~"):
-                    return curses.KEY_PPAGE if ch2 == ord("5") else curses.KEY_NPAGE
-            while stdscr.getch() != curses.ERR:
-                pass
+            mapped = _SS3_FKEYS.get(chr(ch2)) if 0 <= ch2 < 128 else None
+            if mapped is not None:
+                return mapped
+            _drain_input(stdscr)
             return curses.ERR
 
-        while stdscr.getch() != curses.ERR:
-            pass
+        if ch1 == ord("["):
+            ch2 = stdscr.getch()
+            if ch2 == curses.ERR:
+                return curses.ERR
+            if ch2 in (ord("A"), ord("B"), ord("C"), ord("D"), ord("H"), ord("F")):
+                return {
+                    ord("A"): curses.KEY_UP,
+                    ord("B"): curses.KEY_DOWN,
+                    ord("C"): curses.KEY_RIGHT,
+                    ord("D"): curses.KEY_LEFT,
+                    ord("H"): curses.KEY_HOME,
+                    ord("F"): curses.KEY_END,
+                }[ch2]
+            # Параметр из цифр (возможно, с модификатором: ^[[1;5A) до «~».
+            if ord("0") <= ch2 <= ord("9"):
+                digits = chr(ch2)
+                ch3 = stdscr.getch()
+                while ch3 != curses.ERR and (ord("0") <= ch3 <= ord("9") or ch3 in (ord(";"), ord("?"))):
+                    digits += chr(ch3)
+                    ch3 = stdscr.getch()
+                if ch3 == ord("~"):
+                    # «1;5» и подобные модификаторы игнорируем: берём первый номер.
+                    base = digits.split(";")[0]
+                    mapped = _CSI_TILDE_KEYS.get(base)
+                    if mapped is not None:
+                        return mapped
+            _drain_input(stdscr)
+            return curses.ERR
+
+        _drain_input(stdscr)
         return curses.ERR
     finally:
         stdscr.nodelay(False)

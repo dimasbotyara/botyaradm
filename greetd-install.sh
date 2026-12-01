@@ -15,6 +15,8 @@
 #      /var/lib/botyaradm и переносит существующие настройки (если есть)
 #   6. Делает бэкап /etc/greetd/config.toml и прописывает запуск botyaradm
 #   7. Добавляет правило Polkit для работы меню питания [p] на экране входа
+#   7a. Включает «вход без пароля» в greetd: строка pam_exec.so в /etc/pam.d/greetd
+#       + группа botyaradm-nopasswd (чтобы настройка require_password работала)
 #   8. Включает автозапуск сервиса greetd при загрузке системы
 #
 # Удаление в любой момент:
@@ -29,6 +31,8 @@ INSTALL_DIR="/opt/botyaradm"
 STATE_DIR="/var/lib/botyaradm"
 GREETD_CONFIG="/etc/greetd/config.toml"
 GREETD_BACKUP="/etc/greetd/config.toml.bak.botyaradm"
+#: PAM-сервис, через который greetd проверяет пароль пользователя.
+GREETD_PAM_SERVICE="greetd"
 POLKIT_RULE="/etc/polkit-1/rules.d/50-botyaradm-greetd.rules"
 CLI_WRAPPER="/usr/local/bin/botyaradm"
 
@@ -573,6 +577,108 @@ EOF
     ok "$(msg "getty на tty${VT_NUM} не будет конфликтовать с экраном входа" \
               "getty on tty${VT_NUM} will not conflict with the login screen")"
 fi
+
+# ─── Шаг 6.2: Вход без пароля в дисплей-менеджере (настройка require_password) ──
+# В режиме greetd пароль спрашивает не botyaradm, а сам greetd: демон всегда
+# создаёт PAM-сессию и запускает pam_authenticate. Поэтому выключенная настройка
+# «Запрашивать пароль при входе» раньше ни на что не влияла — экран ввода пароля
+# рисовал greetd.
+#
+# Решение: одна строка `sufficient` в начале стека `auth` сервиса greetd. Она
+# вызывает pam_nopasswd.py, который смотрит настройку botyaradm и членство в
+# группе botyaradm-nopasswd:
+#   • настройка выключена + пользователь в группе → PAM считает вход успешным,
+#     и пароль вообще не запрашивается;
+#   • настройка включена или пользователь не в группе → скрипт возвращает 1,
+#     PAM продолжает обычную проверку пароля (прежнее поведение).
+#
+# Группа нужна как защита от эскалации прав: /var/lib/botyaradm/settings.json
+# доступен на запись обычным пользователям (общий конфиг проекта), поэтому без
+# группы любой локальный пользователь мог бы выключить пароль и войти root'ом.
+# Членство в группе меняет только root, а root в неё не добавляется никогда.
+PAM_SERVICE_FILE="/etc/pam.d/${GREETD_PAM_SERVICE}"
+NOPASSWD_GROUP="botyaradm-nopasswd"
+PAM_HOOK_LINE="auth       sufficient pam_exec.so quiet ${PYTHON_BIN} ${INSTALL_DIR}/pam_nopasswd.py"
+
+install_passwordless_hook() {
+    if [ ! -f "$PAM_SERVICE_FILE" ]; then
+        warn "$(msg "Не найден $PAM_SERVICE_FILE — вход без пароля в greetd недоступен (пароль всегда будет запрашиваться)." \
+                  "No $PAM_SERVICE_FILE — passwordless login in greetd is unavailable (a password will always be asked).")"
+        return 0
+    fi
+
+    # pam_exec.so обязателен; на нормальных системах он есть в libpam-modules.
+    # Каталоги модулей различаются: /lib/security (Debian старых версий),
+    # /usr/lib/x86_64-linux-gnu/security (Debian/Ubuntu), /usr/lib64/security
+    # (Fedora/openSUSE), /usr/lib/security (Arch).
+    pam_exec_ok=false
+    for pam_dir in /lib/security /lib64/security /lib/*/security \
+                   /usr/lib/security /usr/lib64/security /usr/lib/*/security; do
+        if [ -f "${pam_dir}/pam_exec.so" ]; then
+            pam_exec_ok=true
+            break
+        fi
+    done
+    if [ "$pam_exec_ok" != true ]; then
+        warn "$(msg "Не найден pam_exec.so — вход без пароля в greetd недоступен (установите libpam-modules)." \
+                  "pam_exec.so not found — passwordless login in greetd is unavailable (install libpam-modules).")"
+        return 0
+    fi
+
+    # Бэкап оригинального файла PAM (один раз, чтобы не затереть чистую копию).
+    if [ ! -f "${PAM_SERVICE_FILE}.bak.botyaradm" ] && ! grep -q "pam_nopasswd.py" "$PAM_SERVICE_FILE" 2>/dev/null; then
+        cp -a "$PAM_SERVICE_FILE" "${PAM_SERVICE_FILE}.bak.botyaradm"
+    fi
+
+    # Идемпотентно: сначала убираем прежние наши строки, потом вставляем одну.
+    grep -v "pam_nopasswd.py" "${PAM_SERVICE_FILE}.bak.botyaradm" > "$PAM_SERVICE_FILE.tmp"
+    # Строку-заголовок «#%PAM-1.0» оставляем самой первой: её ожидают
+    # pam-auth-update и другие дистрибутивные инструменты.
+    header=""
+    if head -n 1 "$PAM_SERVICE_FILE.tmp" | grep -q '^#%PAM'; then
+        header="$(head -n 1 "$PAM_SERVICE_FILE.tmp")"
+        tail -n +2 "$PAM_SERVICE_FILE.tmp" > "$PAM_SERVICE_FILE.body"
+    else
+        cp "$PAM_SERVICE_FILE.tmp" "$PAM_SERVICE_FILE.body"
+    fi
+    {
+        if [ -n "$header" ]; then
+            echo "$header"
+        fi
+        echo "# ── botyaradm: вход без пароля, если в настройках выключен запрос пароля ──"
+        echo "# Управляется greetd-install.sh / botyaradm --uninstall. Вручную не правьте."
+        echo "$PAM_HOOK_LINE"
+        cat "$PAM_SERVICE_FILE.body"
+    } > "$PAM_SERVICE_FILE.new"
+    mv "$PAM_SERVICE_FILE.new" "$PAM_SERVICE_FILE"
+    rm -f "$PAM_SERVICE_FILE.tmp" "$PAM_SERVICE_FILE.body"
+    chmod 644 "$PAM_SERVICE_FILE"
+    chown root:root "$PAM_SERVICE_FILE"
+    ok "$(msg "Вход без пароля в greetd настроен ($PAM_SERVICE_FILE)" \
+              "Passwordless login for greetd configured ($PAM_SERVICE_FILE)")"
+
+    # Группа + все обычные пользователи (uid>=1000, настоящий shell).
+    if ! getent group "$NOPASSWD_GROUP" >/dev/null 2>&1; then
+        groupadd "$NOPASSWD_GROUP" 2>/dev/null || true
+    fi
+    local added=0
+    while IFS=: read -r _name _pw _uid _gid _gecos _home _shell; do
+        [ "$_uid" -ge 1000 ] 2>/dev/null || continue
+        [ "$_uid" -lt 60000 ] 2>/dev/null || continue
+        case "$_shell" in
+            */nologin|*/false|"") continue ;;
+        esac
+        if ! id -nG "$_name" 2>/dev/null | tr ' ' '\n' | grep -qx "$NOPASSWD_GROUP"; then
+            usermod -aG "$NOPASSWD_GROUP" "$_name" 2>/dev/null && added=$((added + 1))
+        fi
+    done < <(getent passwd)
+    ok "$(msg "Группа $NOPASSWD_GROUP готова (добавлено пользователей: $added)" \
+              "Group $NOPASSWD_GROUP ready ($added users added)")"
+    info "$(msg "Настройка «Запрашивать пароль при входе» теперь работает и в greetd: выкл. — вход без пароля, вкл. — с паролем." \
+                "The 'Ask for password at login' setting now works in greetd too: off — passwordless, on — with password.")"
+}
+
+install_passwordless_hook
 
 # ─── Шаг 7: Правило Polkit для кнопок питания [p] на экране входа ────────────
 if [ -d /etc/polkit-1/rules.d ] || command -v pkaction >/dev/null 2>&1; then

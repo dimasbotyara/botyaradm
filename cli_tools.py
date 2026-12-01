@@ -17,7 +17,7 @@ from ascii_art import (
     get_ascii_logo,
     get_ascii_logo_styles,
 )
-from auth import get_current_username
+from auth import get_account_state, get_current_username
 from config import (
     ASCII_CUSTOM_TEXT,
     ASCII_LOGO_STYLE,
@@ -765,6 +765,63 @@ def cmd_doctor(
 
     su_bin = shutil.which("su")
     add("su", su_bin is not None, su_bin or "not found", warn=su_bin is None)
+
+    # ── «Запрашивать пароль при входе» в режиме greetd ──
+    # В greetd пароль спрашивает сам демон, поэтому настройка работает только
+    # если в /etc/pam.d/greetd стоит хук pam_nopasswd.py (его ставит
+    # greetd-install.sh). Без хука экран ввода пароля появляется всегда.
+    require_password = bool(effective_settings.get("require_password", False))
+    pam_file = Path("/etc/pam.d/greetd")
+    pam_hook = False
+    try:
+        pam_hook = pam_file.is_file() and "pam_nopasswd.py" in pam_file.read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        pam_hook = False
+    if require_password:
+        add("pam_passwordless_hook", True, "not needed (password is requested)", warn=True)
+    else:
+        add(
+            "pam_passwordless_hook",
+            pam_hook,
+            f"{pam_file}: {'hook installed' if pam_hook else 'hook missing → greetd will ask for a password anyway (re-run greetd-install.sh)'}",
+            warn=not pam_hook,
+        )
+    if pam_hook:
+        group_members: list[str] = []
+        try:
+            import grp
+
+            group_members = list(grp.getgrnam("botyaradm-nopasswd").gr_mem)
+        except (KeyError, ImportError):
+            group_members = []
+        add(
+            "pam_nopasswd_group",
+            bool(group_members),
+            "botyaradm-nopasswd: " + (", ".join(group_members) if group_members else "empty (nobody can log in without a password)"),
+            warn=not group_members,
+        )
+
+    # ── Состояние учётных записей: просроченный пароль ломает и DM, и SSH ──
+    try:
+        expired_users = [
+            u
+            for u in users
+            if get_account_state(u) in ("password_expired", "account_expired")
+        ]
+    except Exception:
+        expired_users = []
+    add(
+        "password_expiry",
+        not expired_users,
+        "all accounts valid"
+        if not expired_users
+        else "expired password: "
+        + ", ".join(expired_users)
+        + " (this also blocks SSH — change it with the [F2] screen or `passwd`)",
+        warn=bool(expired_users),
+    )
 
     git_bin = shutil.which("git")
     add("git", git_bin is not None and is_git_repo(), f"{git_bin or 'no git'}; repo={'yes' if is_git_repo() else 'no'}", warn=True)
