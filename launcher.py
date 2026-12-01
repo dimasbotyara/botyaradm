@@ -24,7 +24,7 @@ from greetd_ipc import (
     build_greetd_session_command,
     mark_session_launched_this_boot,
 )
-from history import record_launch
+from history import record_launch, record_user_login
 from i18n import tr
 from themes import reset_tty_palette
 from tui_utils import clear_terminal
@@ -232,6 +232,9 @@ def launch_greetd(
 
     if exec_cmd != TTY_OPTION_EXEC:
         record_launch(exec_cmd, display_name)
+    # Запоминаем пользователя: следующий раз он будет первым в списке выбора.
+    if username:
+        record_user_login(username)
 
     mark_session_launched_this_boot()
 
@@ -286,6 +289,8 @@ def launch(
         return
 
     record_launch(exec_cmd, display_name)
+    if username:
+        record_user_login(username)
     mark_session_launched_this_boot()
 
     session_type = get_session_type(exec_cmd)

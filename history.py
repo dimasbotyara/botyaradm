@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from config import BOTYARADM_DIR, HISTORY_FILE, atomic_write_text
+from config import BOTYARADM_DIR, HISTORY_FILE, USER_HISTORY_FILE, atomic_write_text
 
 
 def _ensure_dir() -> None:
@@ -115,3 +115,114 @@ def sort_sessions(
         return (-last, -count)
 
     return sorted(sessions, key=sort_key)
+
+
+# ─── История пользователей ────────────────────────────────────────────────────
+# Список пользователей на экране входа сортируется так же, как список DE/WM:
+# тот, под кем входили последним, оказывается сверху. Для этого храним
+# отдельный маленький файл users.json (history.json трогать нельзя: он
+# используется для сортировки сессий и для маркера «последняя сессия»).
+
+
+def _load_user_history() -> dict[str, Any]:
+    """Загружает users.json (имя пользователя → {count, last_used})."""
+    try:
+        with USER_HISTORY_FILE.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    # Отбрасываем мусор от старых/битых файлов.
+    return {
+        str(name): info
+        for name, info in data.items()
+        if isinstance(info, dict) and isinstance(name, str)
+    }
+
+
+def _save_user_history(data: dict[str, Any]) -> None:
+    """Сохраняет users.json атомарно."""
+    atomic_write_text(
+        USER_HISTORY_FILE,
+        json.dumps(data, indent=2, ensure_ascii=False),
+    )
+
+
+def record_user_login(username: str) -> None:
+    """
+    Запоминает, что под этим пользователем вошли (для сортировки списка).
+
+    Вызывается из launcher.py перед стартом сессии; ошибки записи молча
+    игнорируются — сортировка не стоит того, чтобы ломать вход.
+    """
+    name = (username or "").strip()
+    if not name:
+        return
+    try:
+        data = _load_user_history()
+        info = data.get(name, {})
+        info["count"] = int(info.get("count", 0)) + 1
+        info["last_used"] = time.time()
+        data[name] = info
+        _save_user_history(data)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def get_last_user() -> str | None:
+    """Возвращает имя последнего пользователя, под которым входили."""
+    data = _load_user_history()
+    best_name: str | None = None
+    best_time = 0.0
+    for name, info in data.items():
+        try:
+            last = float(info.get("last_used", 0))
+        except (TypeError, ValueError):
+            continue
+        if last > best_time:
+            best_time, best_name = last, name
+    return best_name
+
+
+def sort_users(users: list[str]) -> list[str]:
+    """
+    Сортирует пользователей: недавно использованные — сверху.
+
+    Порядок как у сессий: сначала по времени последнего входа (убывание),
+    затем по количеству входов (убывание). Пользователи без истории
+    сохраняют исходный (алфавитный) порядок — sorted() стабилен.
+    """
+    data = _load_user_history()
+
+    def sort_key(name: str) -> tuple[float, int]:
+        info = data.get(name, {})
+        try:
+            last = float(info.get("last_used", 0))
+        except (TypeError, ValueError):
+            last = 0.0
+        try:
+            count = int(info.get("count", 0))
+        except (TypeError, ValueError):
+            count = 0
+        return (-last, -count)
+
+    return sorted(users, key=sort_key)
+
+
+def forget_user_history(username: str | None = None) -> None:
+    """
+    Очищает историю пользователей (всю или одного).
+
+    Нужно, чтобы список снова стал алфавитным, если пользователя удалили
+    или он больше не нужен.
+    """
+    try:
+        if username is None:
+            _save_user_history({})
+            return
+        data = _load_user_history()
+        data.pop(username, None)
+        _save_user_history(data)
+    except OSError:
+        pass

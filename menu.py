@@ -38,8 +38,8 @@ from config import (
     TTY_OPTION_EXEC,
     USERNAME,
 )
-from detector import get_session_type
 from greetings import get_greeting
+from history import get_last_user, sort_users
 from i18n import (
     get_last_marker,
     get_tty_option_name,
@@ -60,6 +60,7 @@ from tui_utils import (
     format_sep_line,
     get_border_style,
     safe_addstr,
+    session_type_badge,
     truncate,
 )
 
@@ -100,12 +101,7 @@ def _find_default_index(
 
 def _session_badge(exec_cmd: str) -> tuple[str, str]:
     """Возвращает текстовый бейдж типа сессии и ключ стиля."""
-    session_type = get_session_type(exec_cmd)
-    if session_type == "wayland":
-        return "[Wayland]", "tag_wayland"
-    if session_type == "tty":
-        return "[TTY]", "tag_tty"
-    return "[X11]", "tag_x11"
+    return session_type_badge(exec_cmd)
 
 
 def _draw_logo_or_bar(
@@ -191,6 +187,10 @@ def _user_menu_main(
     user_settings: dict[str, Any] | None = None,
 ) -> str | None:
     """Отображает экран выбора системного пользователя."""
+    # Тот, под кем входили последним, — сверху (как у списка DE/WM).
+    users = sort_users(list(users))
+    last_user = get_last_user()
+
     cfg = user_settings or {}
     if "language" in cfg:
         set_language(cfg.get("language"))
@@ -203,6 +203,7 @@ def _user_menu_main(
         str(cfg.get("ascii_custom_text", ASCII_CUSTOM_TEXT)),
     )
     show_hints = bool(cfg.get("show_hints", SHOW_HINTS))
+    cfg_show_last_marker = bool(cfg.get("show_last_marker", SHOW_LAST_MARKER))
 
     try:
         curses.curs_set(0)
@@ -297,13 +298,21 @@ def _user_menu_main(
                 pointer = format_pointer(pointer_style, is_sel)
                 key_label = f"[{shortcut}] " if shortcut != " " else "    "
                 tag = "[USER]"
-                left_part = f"{pointer}{key_label}{truncate(uname, inner_w - 18)}"
-                gap = max(1, inner_w - len(left_part) - len(tag) - 1)
+                # Маркер «последний вход» — как *посл. у последней DE/WM.
+                last_marker = (
+                    get_last_marker()
+                    if (cfg_show_last_marker and last_user is not None and uname == last_user)
+                    else ""
+                )
+                right_meta = " ".join(part for part in (last_marker, tag) if part)
+                reserved_right = len(right_meta) + 2
+                left_part = f"{pointer}{key_label}{truncate(uname, max(6, inner_w - reserved_right))}"
+                gap = max(1, inner_w - len(left_part) - len(right_meta) - 1)
 
                 if show_borders:
                     safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                 if is_sel:
-                    row = (left_part + (" " * gap) + tag + " ")[:inner_w]
+                    row = (left_part + (" " * gap) + right_meta + " ")[:inner_w]
                     safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
                 else:
                     safe_addstr(stdscr, y, left + 1, left_part, attrs["unselected"])
@@ -314,13 +323,14 @@ def _user_menu_main(
                         " " * gap,
                         attrs["unselected"],
                     )
-                    safe_addstr(
-                        stdscr,
-                        y,
-                        left + 1 + len(left_part) + gap,
-                        tag,
-                        attrs["dim"],
-                    )
+                    meta_x = left + 1 + len(left_part) + gap
+                    if last_marker:
+                        safe_addstr(stdscr, y, meta_x, last_marker, attrs["last"])
+                        meta_x += len(last_marker)
+                        if tag:
+                            meta_x += 1
+                    if tag:
+                        safe_addstr(stdscr, y, meta_x, tag, attrs["dim"])
                     safe_addstr(stdscr, y, left + box_w - 2, " ", attrs["unselected"])
                 if show_borders:
                     safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])

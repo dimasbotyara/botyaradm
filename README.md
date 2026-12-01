@@ -39,10 +39,10 @@ It runs directly on **system Python** with **zero third-party dependencies** —
 - 🕰️ **Proper 12h Clock** — displays a reliable `AM`/`PM` suffix regardless of system locale.
 - 🧹 **Always-Clean Terminal Before & After** — automatically clears the terminal before starting the TUI and upon exiting or launching a session.
 - 🔍 **Automatic DE/WM Detection** — scans `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, and falls back to 35+ known DE/WM binaries in `PATH` (`KNOWN_SESSIONS`).
-- ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `history.json`, placing your most recently and frequently used sessions at the top.
+- ⚡ **Smart History & Sorting** — atomically tracks launch counts and timestamps in `history.json`, placing your most recently and frequently used sessions at the top with a `*last` marker; the **user list is sorted the same way** — whoever logged in last comes first (history lives in `users.json`).
 - ⏱️ **Live Auto-Launch Countdown** — on initial boot, automatically starts your last used DE/WM after a configurable timeout (default `5` seconds) with a real-time ASCII progress bar (`[########..]`); press any key to cancel, and **automatically suppressed when returning after DE logout**.
 - 💬 **100+ Time-of-Day Greetings** — displays non-repeating greetings tailored to night, early morning, morning, day, evening, and late evening.
-- 🚀 **X11, Wayland & TTY Support**:
+- 🚀 **X11, Wayland & TTY Support** — every session carries an `[X11]` / `[Wayland]` / `[TTY]` badge in the menu (including the "Hide DE/WM" list in Settings):
   - **X11**: generates `~/.xinitrc.botyaradm` (loading `~/.Xresources` and `~/.xprofile` without touching your `~/.xinitrc`) and starts Xorg via `startx`.
   - **Wayland**: exports `XDG_SESSION_TYPE=wayland` and executes the compositor in a clean login shell environment.
   - **TTY**: opens the user's interactive login shell (under `greetd`) or drops cleanly back into your shell.
@@ -236,7 +236,8 @@ If you prefer configuring everything by hand:
    sudo sed -i '1i auth       sufficient pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py' /etc/pam.d/greetd
    sudo groupadd -f botyaradm-nopasswd && sudo usermod -aG botyaradm-nopasswd "$USER"
    ```
-   `botyaradm --doctor` shows whether the hook is installed (`pam_passwordless_hook`).
+   `botyaradm --doctor` shows whether the hook is installed (`pam_passwordless_hook`) and whether the group is empty (`pam_nopasswd_group`).
+   The line above adds **only the current** user — add everybody else (including accounts created later) with `sudo usermod -aG botyaradm-nopasswd name`. Who gets in, how to remove somebody and what it changes is covered in "The `botyaradm-nopasswd` group" below.
 6. **Enable the `greetd` service**:
    ```bash
    # systemd (Arch, Debian, Ubuntu, Fedora, openSUSE):
@@ -451,7 +452,7 @@ auth  sufficient  pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd
 * `require_password` in `/var/lib/botyaradm/settings.json` is **explicitly**
   off (missing file/key or broken JSON → the password is requested as before);
 * the user is a member of the `botyaradm-nopasswd` group (the installer fills it
-  with regular users, `uid ≥ 1000`);
+  with regular users, `uid` 1000–59999 and a real shell);
 * the user is not `root` and the call comes from the `greetd` service
   (for `sshd`, `sudo`, `login` it always returns "ask for the password").
 
@@ -461,6 +462,48 @@ password off and log in as `root` at the display manager.
 
 `botyaradm --doctor` reports `pam_passwordless_hook` and `pam_nopasswd_group`;
 re-running `sudo ./greetd-install.sh` is idempotent.
+
+#### 👥 The `botyaradm-nopasswd` group: who is in it and how to manage it
+
+`pam_nopasswd.py` does not trust the settings file alone — it also checks group
+membership. So "log in without a password" takes **two conditions at once**:
+the setting is off **and** the user is in the group.
+
+| What | How |
+| --- | --- |
+| Who gets in automatically | the installer adds every regular user (`uid` 1000–59999 with a real shell, not `nologin`/`false`) |
+| Add manually | `sudo usermod -aG botyaradm-nopasswd name` — takes effect on the next login (in a session already open: `newgrp botyaradm-nopasswd`) |
+| Remove from the group | `sudo gpasswd -d name botyaradm-nopasswd` — that user has to type a password at the display manager again |
+| Never allowed | `root` (hard-coded check, even if you add it by hand) and system accounts without a real shell |
+| Does not affect | SSH, `sudo`, `su`, `login` — the hook only fires for the PAM service `greetd` |
+| Inspect membership | `getent group botyaradm-nopasswd` or `botyaradm --doctor` (line `pam_nopasswd_group`) |
+| Disable entirely | turn the "Ask for a password at login" setting on — then everyone types a password, group members included |
+| Remove the group | turn the setting on **and** `sudo gpasswd -d name botyaradm-nopasswd` (or drop it: `sudo groupdel botyaradm-nopasswd`) |
+
+Things worth knowing:
+
+* **The group alone does not disable the password.** While "Ask for a password
+  at login" is on, everybody is asked for a password no matter which groups they
+  belong to. The group only *permits* passwordless login once the setting is off.
+* **A disabled setting alone does not disable the password either.** If the user
+  is not in the group (a typical case: an account created after installation),
+  the password is still requested. One `usermod -aG` fixes it.
+* **Users created after installation** do not land in the group automatically:
+  either run `sudo ./greetd-install.sh` again (it adds every eligible account)
+  or `sudo usermod -aG botyaradm-nopasswd name`.
+* **Why a group and not just a setting.** `/var/lib/botyaradm/settings.json` is
+  shared and writable by regular users (the same config serves greetd and the
+  TTY launch). Without the group any local user could switch the password off
+  and log in as `root` at the display manager. Group membership can only be
+  changed by `root`, and `root` is never added to it.
+* **If the group is empty** (or missing), *nobody* can log in without a
+  password — even with the setting off: `pam_nopasswd.py` finds no membership
+  and returns "ask for the password". `botyaradm --doctor` warns with
+  `botyaradm-nopasswd: empty (nobody can log in without a password)`. This is a
+  typical after-effect of `groupdel` or a manual `/etc/group` edit.
+* **Setting on, but passwordless login still wanted** — not possible by design:
+  `pam_nopasswd.py` returns "ask for the password" in that case. One setting,
+  one behaviour.
 
 ### 2. `Esc` on the password screen returns to the same screen instead of a TTY
 
@@ -517,13 +560,15 @@ The best choice for a TTY is **[Terminus](https://terminus-font.sourceforge.net/
 
 | Part of the name | Meaning | Examples |
 | --- | --- | --- |
-| `ter-v16n` | "raw" upstream build: `ter-<charset><size><style>` | `ter-v16n`, `ter-v24b`, `ter-v32n` |
+| `ter-v16b` | "raw" upstream build: `ter-<charset><size><style>` | `ter-v16b`, `ter-v24b`, `ter-v32n` |
 | `n` / `b` / `v` | normal / bold / "VGA-bold" (14 and 16 px only) | `ter-v16n` → `ter-v16b` |
 | Number after the letter | glyph height in pixels: 12, 14, 16, 18, 20, 22, 24, 28, 32 | `16` for Full HD, `24`–`32` for HiDPI |
-| Charset letter | `v` — "all in one" (~110 code pages **including Cyrillic**); the rest are narrow sets (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). We need **`v`** | `ter-v16n` |
+| Charset letter | `v` — "all in one" (~110 code pages **including Cyrillic**); the rest are narrow sets (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). We need **`v`** | `ter-v16b` |
 | `CyrSlav-Terminus16.psf.gz` | the **Debian/Ubuntu** variant (built by the `console-setup` package), charset `CyrSlav` | `CyrSlav-Terminus16.psf.gz` |
 
-> 💡 Terminus glyph boxes are 8 px wide and n px tall (e.g. 8×16), so the "size" in the name is the `FONTSIZE` height in your console config. If lines no longer fit on screen, pick a smaller font: `ter-v14n` instead of `ter-v16n`.
+> 💡 Terminus glyph boxes are 8 px wide and n px tall (e.g. 8×16), so the "size" in the name is the `FONTSIZE` height in your console config. If lines no longer fit on screen, pick a smaller font: `ter-v14b` instead of `ter-v16b`.
+>
+> ✍️ All examples below use the **`b` (bold)** variant: the strokes are heavier and console text is noticeably easier to read, especially on light backgrounds and budget monitors. If you prefer thinner strokes, use the same size with the letter `n` (`ter-v16n`) — nothing else in the commands changes.
 
 ---
 
@@ -531,11 +576,11 @@ The best choice for a TTY is **[Terminus](https://terminus-font.sourceforge.net/
 
 | Distribution | Font directory | Example file |
 | --- | --- | --- |
-| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
-| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
-| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16b.psfu.gz` |
+| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16b.psfu.gz` |
+| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16b.psfu.gz` |
 | **Debian / Ubuntu / Mint / Pop!_OS / Alpine / Gentoo** | `/usr/share/consolefonts` | `CyrSlav-Terminus16.psf.gz` |
-| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16b.psfu.gz` |
 
 A catch-all search if the directory differs:
 
@@ -560,7 +605,7 @@ The console tools (`setfont`, `showconsolefont`) live in the **`kbd`** package �
 | **Alpine Linux** | `sudo apk add font-terminus kbd` |
 | **Gentoo** | `sudo emerge media-fonts/terminus-font sys-apps/kbd` |
 | **ALT Linux** | `sudo apt-get update && sudo apt-get install fonts-console-terminus kbd` |
-| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16n";` (see below) |
+| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16b";` (see below) |
 | **From source** | see the block below ⬇️ |
 
 <details>
@@ -596,7 +641,7 @@ showconsolefont            # glyph table of the currently loaded font
 
 ```bash
 # temporary (until reboot / until you reset it)
-sudo setfont ter-v16n                  # Arch, Fedora, Void, ALT, openSUSE...
+sudo setfont ter-v16b                  # Arch, Fedora, Void, ALT, openSUSE...
 sudo setfont CyrSlav-Terminus16.psf.gz # Debian / Ubuntu / Alpine / Gentoo
 
 # HiDPI (4K) — bigger
@@ -612,7 +657,7 @@ sudo setfont
 showconsolefont
 ```
 
-What it looks like in a Russian locale after `setfont ter-v16n`:
+What it looks like in a Russian locale after `setfont ter-v16b`:
 
 ```text
 ╭──────────────────────────── botyaradm ────────────────────────────╮
@@ -634,15 +679,15 @@ This is the "canonical" way for **Arch, Fedora, openSUSE, Void (systemd), ALT, N
 ```ini
 # /etc/vconsole.conf
 KEYMAP=ru
-FONT=ter-v16n
+FONT=ter-v16b
 # FONT_MAP=                 # translation map for legacy 8-bit encodings — usually not needed
 # FONT_UNIMAP=              # a custom Unicode map if the font has none built in
 ```
 
 🔹 **How to specify `FONT`:**
 
-- **short name** (`ter-v16n`) — `setfont` looks the file up in your distro's font directory (see table in section 2);
-- **full path** (`/usr/share/kbd/consolefonts/ter-v16n.psfu.gz`) — the most reliable option and **required** when the font lives outside the standard directory or your distro can't find it.
+- **short name** (`ter-v16b`) — `setfont` looks the file up in your distro's font directory (see table in section 2);
+- **full path** (`/usr/share/kbd/consolefonts/ter-v16b.psfu.gz`) — the most reliable option and **required** when the font lives outside the standard directory or your distro can't find it.
 
 🔹 **If your password contains Latin letters**, don't lock `KEYMAP=ru`: you'd be typing it blind. Either keep `KEYMAP=us` (switch layout inside the session) or add a toggle:
 
@@ -728,9 +773,9 @@ On Debian, use an **absolute path** to the font — the `systemd` service is muc
 
 | System | Where to configure | Commands |
 | --- | --- | --- |
-| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n.psf.gz"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
-| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (for UTF-8: `unicode="YES"` in `/etc/rc.conf`) |
-| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16n"` (looked up in `/usr/share/kbd/consolefonts`), then `sudo reboot` |
+| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16b.psf.gz"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
+| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16b"`, then `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (for UTF-8: `unicode="YES"` in `/etc/rc.conf`) |
+| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16b"` (looked up in `/usr/share/kbd/consolefonts`), then `sudo reboot` |
 | **NixOS** | `/etc/nixos/configuration.nix` | see below ⬇️ |
 
 ```nix
@@ -738,12 +783,12 @@ On Debian, use an **absolute path** to the font — the `systemd` service is muc
 {
   console = {
     earlySetup = true;                                   # font from the very beginning of boot
-    font = "ter-v16n";                                   # name inside the terminus_font package
+    font = "ter-v16b";                                   # name inside the terminus_font package
     packages = [ pkgs.terminus_font ];                   # where the .psfu.gz comes from
     keyMap = "us";
   };
   # If the short name isn't picked up, use the full path:
-  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16n.psf.gz";
+  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16b.psf.gz";
 }
 ```
 
@@ -758,8 +803,8 @@ systemctl status systemd-vconsole-setup   # should be active (exited) with no er
 
 | Screen resolution | Diagonal class | Recommended font | Columns × rows (approx.) |
 | --- | --- | --- | --- |
-| 1366×768 / 1600×900 | 13–15" | `ter-v16n` | ~170×48 |
-| 1920×1080 | 21–24" | `ter-v16n` / `ter-v18n` | ~240×67 |
+| 1366×768 / 1600×900 | 13–15" | `ter-v16b` | ~170×48 |
+| 1920×1080 | 21–24" | `ter-v16b` / `ter-v18b` | ~240×67 |
 | 1920×1080 | 15" laptop | `ter-v24n` (or `setfont -d`) | ~160×45 |
 | 2560×1440 | 27" | `ter-v28n` | ~320×51 |
 | 3840×2160 (4K) | 27"+ | `ter-v32n` | ~480×67 |
@@ -806,11 +851,11 @@ sudo locale-gen
 | The font applied but is back to the old one after reboot | the setting was session-only | `FONT=` in `/etc/vconsole.conf`, `consolefont` in OpenRC, `FONT=` in `/etc/rc.conf`, etc. |
 | `vconsole.conf` "does nothing" on Debian | the console is configured by `console-setup` | configure `/etc/default/console-setup` + `sudo setupcon` |
 | `?????` / diamonds instead of Cyrillic | console isn't in UTF-8 **or** the font has no Unicode table | `sudo kbd_mode -u`; use `ter-v*.psfu.gz` (upstream) or `CODESET="CyrSlav"/"Uni*"` (Debian) |
-| Cyrillic is fine but `╭─╮` boxes became `+ - |` | an 8-bit charset was picked (`ter-c*`, `ter-k*`) | use the **`v`** charset (`ter-v16n`): it includes box drawing U+2500… |
+| Cyrillic is fine but `╭─╮` boxes became `+ - |` | an 8-bit charset was picked (`ter-c*`, `ter-k*`) | use the **`v`** charset (`ter-v16b`): it includes box drawing U+2500… |
 | Garbage bytes in the logo/greeting | locale isn't UTF-8 | `LANG=ru_RU.UTF-8`, `locale-gen`, `localectl set-locale` |
 | The font works but is too small | high-resolution screen | `setfont -d`, or `ter-v24n`…`ter-v32n` |
 | `FONT` disappeared after `localectl set-keymap` | `localectl` rewrote `vconsole.conf` | put the `FONT=` line back (or manage the font along with `localectl` and `mkinitcpio`) |
-| Bottom lines get cut off | font too large for this resolution | use a smaller size (`ter-v14n`) or disable the ASCII logo in Settings |
+| Bottom lines get cut off | font too large for this resolution | use a smaller size (`ter-v14b`) or disable the ASCII logo in Settings |
 
 ---
 
