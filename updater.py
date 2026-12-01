@@ -69,6 +69,30 @@ def _git_head(target: Path, env: dict[str, str]) -> str | None:
     return (proc.stdout or "").strip() or None
 
 
+def system_setup_note() -> str:
+    """
+    Напоминание, что часть настроек живёт вне репозитория и требует root.
+
+    `git pull` обновляет только Python-код. PAM-хук «вход без пароля» и группа
+    botyaradm-nopasswd лежат в /etc — их ставит greetd-install.sh. Без этого
+    настройка «Запрашивать пароль при входе» в режиме greetd работать не будет,
+    и человек решит, что обновление не помогло.
+    """
+    try:
+        from pathlib import Path
+
+        pam_file = Path("/etc/pam.d/greetd")
+        hooked = pam_file.is_file() and "pam_nopasswd.py" in pam_file.read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except Exception:
+        # Не смогли проверить — не пугаем пользователя лишний раз.
+        return ""
+    if hooked:
+        return ""
+    return tr("upd_system_setup_needed")
+
+
 def run_git_update(
     repo_dir: Path | None = None,
     timeout: int = 30,
@@ -130,11 +154,11 @@ def run_git_update(
         return (True, tr("upd_up_to_date"), False)
 
     summary = stdout.splitlines()[-1] if stdout else tr("upd_downloaded")
-    return (
-        True,
-        tr("upd_installed", summary=summary),
-        True,
-    )
+    message = tr("upd_installed", summary=summary)
+    note = system_setup_note()
+    if note:
+        message = f"{message}\n{note}"
+    return (True, message, True)
 
 
 def restart_app() -> bool:

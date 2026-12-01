@@ -507,6 +507,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_pull_err": "Ошибка git pull: {err}",
         "upd_up_to_date": "Уже установлена последняя версия botyaradm.",
         "upd_downloaded": "Обновления загружены.",
+        "upd_system_setup_needed": (
+            "⚠ Код обновлён, но системная часть — нет: чтобы «вход без пароля» в greetd "
+            "заработал, один раз выполни от root: sudo ./greetd-install.sh"
+        ),
         "upd_installed": "Обновление установлено ({summary}). botyaradm перезапустится автоматически для применения.",
 
         # greetd
@@ -997,6 +1001,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_pull_err": "git pull error: {err}",
         "upd_up_to_date": "botyaradm is already up to date.",
         "upd_downloaded": "Updates downloaded.",
+        "upd_system_setup_needed": (
+            "⚠ Code updated, but the system part was not: to make passwordless login "
+            "work in greetd, run once as root: sudo ./greetd-install.sh"
+        ),
         "upd_installed": "Update installed ({summary}). botyaradm will restart automatically to apply it.",
 
         # greetd
