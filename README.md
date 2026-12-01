@@ -230,7 +230,14 @@ If you prefer configuring everything by hand:
    printf '#!/bin/sh\nexec /usr/bin/python3 /opt/botyaradm/main.py "$@"\n' | sudo tee /usr/local/bin/botyaradm >/dev/null
    sudo chmod +x /usr/local/bin/botyaradm
    ```
-5. **Enable the `greetd` service**:
+5. **(Required for the "Require password on login" setting) Install the PAM hook.** Without it `greetd` asks for a password even when the setting is off — the daemon itself asks. Add as the first line of `/etc/pam.d/greetd`:
+   ```bash
+   sudo cp -a /etc/pam.d/greetd /etc/pam.d/greetd.bak.botyaradm
+   sudo sed -i '1i auth       sufficient pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py' /etc/pam.d/greetd
+   sudo groupadd -f botyaradm-nopasswd && sudo usermod -aG botyaradm-nopasswd "$USER"
+   ```
+   `botyaradm --doctor` shows whether the hook is installed (`pam_passwordless_hook`).
+6. **Enable the `greetd` service**:
    ```bash
    # systemd (Arch, Debian, Ubuntu, Fedora, openSUSE):
    sudo systemctl enable --force greetd.service
@@ -241,7 +248,7 @@ If you prefer configuring everything by hand:
    # runit (Void Linux):
    sudo ln -s /etc/sv/greetd /var/service/greetd
    ```
-6. **Reboot** — `botyaradm` will greet you on `tty1`!
+7. **Reboot** — `botyaradm` will greet you on `tty1`!
 
 ---
 
@@ -417,6 +424,84 @@ Common journal entries:
 | `Import error: No module named 'curses'` | reinstall Python with the `curses` module |
 | `x11_missing_startx` / `startx: command not found` | install `xorg-xinit` (`xinit`), see "Requirements" |
 | `greeter exited without creating a session` + `start-limit-hit` | reinstall the drop-ins: `sudo /opt/botyaradm/greetd-install.sh` |
+
+---
+
+## 🔐 Password, `Esc`, and the "suddenly wrong password" mystery
+
+Three symptoms that looked like bugs — all three are now fixed (or explained).
+
+### 1. A password is requested even though "Require password on login" is off
+
+**Cause.** In greetd mode the password is asked by the `greetd` daemon, not by
+`botyaradm`: greetd always creates a PAM session and runs `pam_authenticate`
+(`create_session` → `initiate(service, authenticate=true)`). `require_password`
+was only checked *after* greetd reported `ready`, so it could not suppress the
+form that greetd itself draws.
+
+**Fix.** `greetd-install.sh` puts one line at the very top of the `auth` stack
+in `/etc/pam.d/greetd`:
+
+```text
+auth  sufficient  pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py
+```
+
+`pam_nopasswd.py` allows passwordless login only when all of these hold:
+
+* `require_password` in `/var/lib/botyaradm/settings.json` is **explicitly**
+  off (missing file/key or broken JSON → the password is requested as before);
+* the user is a member of the `botyaradm-nopasswd` group (the installer fills it
+  with regular users, `uid ≥ 1000`);
+* the user is not `root` and the call comes from the `greetd` service
+  (for `sshd`, `sudo`, `login` it always returns "ask for the password").
+
+The group is a security boundary, not decoration: `settings.json` is shared and
+writable by regular users, so without the group anybody could switch the
+password off and log in as `root` at the display manager.
+
+`botyaradm --doctor` reports `pam_passwordless_hook` and `pam_nopasswd_group`;
+re-running `sudo ./greetd-install.sh` is idempotent.
+
+### 2. `Esc` on the password screen returns to the same screen instead of a TTY
+
+**Cause.** `Esc` used to cancel the PAM session and restart the login loop, so
+greetd immediately asked for the password again.
+
+**Fix.** `Esc` now really leaves for the console: it activates a free VT
+(`VT_ACTIVATE`, `tty2…tty12`, skipping the one greetd/getty occupy), or starts a
+plain login shell through greetd when the kernel forbids the switch
+(`CAP_SYS_TTY_CONFIG` / controlling-tty rules in `vt_ioctl.c`), and otherwise
+prints the exact reason (`tty_switch_blocked` / `tty_no_console`).
+
+### 3. "Wrong password" — and SSH rejects the same password too
+
+That is **not** an attempt-based lockout. The usual cause is an **expired
+password or account** (`chage -d 0`, or `PASS_MAX_DAYS` elapsed):
+
+| PAM step | `pam_unix` result | What the user sees |
+| --- | --- | --- |
+| `pam_authenticate` (correct password) | `PAM_SUCCESS` | — |
+| `pam_acct_mgmt` | `PAM_NEW_AUTHTOK_REQD` (12) | "wrong password" in the DM; `You are required to change your password immediately` over SSH |
+
+The password *is* correct, but no session is granted until it is changed — and
+SSH cannot change it without a TTY ("Password change required but no TTY
+available"). Verified against a real `sshd`.
+
+`botyaradm` now distinguishes account states (`passwd -S` + shadow): `ok`,
+`password_expired`, `account_expired`, `locked`, `no_password`, `unknown`,
+explains the real reason on the login screen, and offers to change the password
+right there (`F2`, `pam_chauthtok`). In greetd mode greetd itself changes an
+expired password during the session (`worker.rs` calls `pam_chauthtok` on
+`PAM_NEW_AUTHTOK_REQD`), so just answer its prompts: current → new → confirm.
+
+Manual repair from a TTY or SSH:
+
+```bash
+passwd                 # change your own password — the account recovers
+sudo chage -l user     # "Password expires", "Account expires"
+sudo usermod -U user   # if the account is locked (`passwd -S user` shows L)
+sudo faillock --user user --reset   # if pam_faillock locked it
+```
 
 ---
 
@@ -773,6 +858,8 @@ What `--uninstall` does:
 | `p` | Open the Power menu (reboot / poweroff / suspend) |
 | `/` | Search themes, theme filters, or settings (`botyaramatch`) |
 | `Any key` (during timer) | Cancel auto-launch countdown |
+| `Esc` (on the password screen) | Switch to a real `tty` (in greetd mode) or exit |
+| `F2` (on the password screen) | Change the password if it is expired |
 | `q` / `Esc` / `Ctrl+C` | Exit / cancel |
 
 ### Command-Line Options (`main.py`)

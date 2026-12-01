@@ -69,7 +69,11 @@ botyaradm/
 ├── themes.py            # 🎨 39 цветовых тем (256 цветов + 8-цветный TTY fallback)
 ├── fuzzy_search.py      # 🔎 Поиск по темам поверх botyaramatch (подстрока + fuzzy + раскладка)
 ├── botyaramatch/        # 📦 Встроенная (vendored) библиотека нечёткого поиска, MIT
-├── auth.py              # 🔐 Поиск пользователей системы и проверка пароля (PAM/su)
+├── auth.py              # 🔐 Проверка пароля через PAM и состояние учётной записи
+├── password_change.py   # 🔑 Смена просроченного пароля (pam_chauthtok, резерв — passwd)
+├── pam_nopasswd.py      # 🚪 PAM-хук «вход без пароля», если настройка выключена
+├── tty_session.py       # 🖥️ Выход в настоящий TTY (Esc на экране пароля)
+├── vt_utils.py          # 🎛️ Переключение виртуальных консолей (VT_ACTIVATE)
 ├── settings.py          # 💾 Сохранение настроек (settings.json)
 ├── tui_utils.py         # 🧹 Очистка терминала и общие утилиты curses
 ├── detector.py          # 🔍 Поиск .desktop файлов и бинарников в PATH
@@ -184,7 +188,7 @@ sudo systemctl disable cosmic-greeter.service
 
 #### Вариант 1А: Быстрая автоматическая установка через `greetd-install.sh` 🚀
 
-Самый простой способ — скрипт сам проверит Python и `greetd` (при необходимости предложит установить `greetd` под ваш дистрибутив), отключит старый DM (сохранив его название для будущего возврата через `--uninstall`), скопирует проект в `/opt/botyaradm`, перенесёт ваши настройки тем, создаст команду `botyaradm` и включит `greetd`:
+Самый простой способ — скрипт сам проверит Python и `greetd` (при необходимости предложит установить `greetd` под ваш дистрибутив), отключит старый DM (сохранив его название для будущего возврата через `--uninstall`), скопирует проект в `/opt/botyaradm`, перенесёт ваши настройки тем, создаст команду `botyaradm`, настроит вход без пароля в `greetd` (PAM-хук + группа `botyaradm-nopasswd`, см. раздел про пароль) и включит `greetd`:
 
 ```bash
 git clone https://github.com/dimasbotyara/botyaradm.git
@@ -241,7 +245,14 @@ chmod +x greetd-install.sh
    # runit (Void Linux):
    sudo ln -s /etc/sv/greetd /var/service/greetd
    ```
-6. **Перезагрузите компьютер** — на `tty1` вас встретит `botyaradm`!
+6. **(Важно для настройки «Запрашивать пароль при входе») Добавьте PAM-хук.** Без него `greetd` будет спрашивать пароль всегда, даже когда настройка выключена — пароль запрашивает сам демон. Первая строка в `/etc/pam.d/greetd`:
+   ```bash
+   sudo cp -a /etc/pam.d/greetd /etc/pam.d/greetd.bak.botyaradm
+   sudo sed -i '1i auth       sufficient pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py' /etc/pam.d/greetd
+   sudo groupadd -f botyaradm-nopasswd && sudo usermod -aG botyaradm-nopasswd "$USER"
+   ```
+   `botyaradm --doctor` покажет, установлен ли хук (`pam_passwordless_hook`).
+7. **Перезагрузите компьютер** — на `tty1` вас встретит `botyaradm`!
 
 ---
 
@@ -416,6 +427,111 @@ sudo /opt/botyaradm/greetd-install.sh
 | `Ошибка импорта: No module named 'curses'` | переустановить Python с модулем `curses` |
 | `x11_missing_startx` / `startx: command not found` | поставить `xorg-xinit` (`xinit`), см. раздел «Требования» |
 | `greeter exited without creating a session` + `start-limit-hit` | переустановить drop-in'ы: `sudo /opt/botyaradm/greetd-install.sh` |
+
+---
+
+## 🔐 Пароль, `Esc` и «внезапно неверный пароль» — как это устроено
+
+Три симптома, которые выглядели как баги и долго ими считались, на самом
+деле имеют разные причины. Все три исправлены (или объяснены) в коде.
+
+### 1. Пароль спрашивается, хотя «Запрашивать пароль при входе» выключено
+
+**Причина.** В режиме `greetd` пароль спрашивает не `botyaradm`, а демон
+`greetd`: он всегда создаёт PAM-сессию и вызывает `pam_authenticate`
+(так устроен его протокол — `create_session` → `initiate(service, authenticate=true)`).
+Настройка `require_password` проверялась только **после** того, как `greetd`
+уже вернул `ready`, поэтому на форму ввода пароля она не влияла.
+
+**Решение.** `greetd-install.sh` добавляет в самый верх стека `auth` файла
+`/etc/pam.d/greetd` одну строку:
+
+```text
+auth  sufficient  pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py
+```
+
+`pam_nopasswd.py` пускает без пароля только если одновременно:
+
+* настройка `require_password` в `/var/lib/botyaradm/settings.json` **явно**
+  выключена (нет файла/ключа/битый JSON → пароль спрашивается, как раньше);
+* пользователь входит в группу `botyaradm-nopasswd` (её наполняет установщик
+  обычными пользователями с `uid ≥ 1000`);
+* пользователь не `root` и вызов пришёл именно от сервиса `greetd`
+  (для `sshd`, `sudo`, `login` скрипт всегда возвращает «спросить пароль»).
+
+Группа — не формальность, а защита: `settings.json` общий и доступен на
+запись обычным пользователям, поэтому без группы любой локальный
+пользователь мог бы выключить пароль и войти в дисплей-менеджере `root`-ом.
+
+Если строка в `/etc/pam.d/greetd` не установлена (старая установка), форма
+пароля всё равно появится, но `botyaradm` честно напишет над ней:
+«Пароль запрашивает greetd, а не botyaradm…». Проверить состояние можно так:
+
+```bash
+botyaradm --doctor        # строки pam_passwordless_hook и pam_nopasswd_group
+sudo ./greetd-install.sh  # повторный запуск идемпотентен: строка обновится
+```
+
+### 2. `Esc` на экране пароля возвращает туда же, а не в TTY
+
+**Причина.** Раньше `Esc` отменял PAM-сессию (`cancel_session`) и цикл
+входа запускался заново: `begin()` → `greetd` снова просит пароль → та же
+форма. С точки зрения кода «всё правильно», с точки зрения человека —
+замкнутый круг.
+
+**Решение.** `Esc` теперь означает «выйти в настоящую консоль»:
+
+1. `botyaradm` переключает активный VT через `VT_ACTIVATE` на свободный
+   `tty2…tty12` (не занятый `getty`/`greetd`, см. `vt_utils.py`);
+2. если переключение запрещено ядром (нужен `CAP_SYS_TTY_CONFIG` или
+   controlling tty — `drivers/tty/vt/vt_ioctl.c`), запускается обычная
+   login-сессия через `greetd` (`exec $SHELL -l`);
+3. если и это недоступно — показывается точная причина
+   (`tty_switch_blocked` / `tty_no_console`), а не та же форма пароля.
+
+### 3. «Пароль неверный — и по SSH тоже не пускает»
+
+Это **не** блокировка из-за попыток входа (та срабатывает иначе и
+разблокируется за считанные минуты). Самая частая причина — **просроченный
+пароль или учётная запись**: `chage -d 0 логин` либо истёк `PASS_MAX_DAYS`.
+
+Как это выглядит со стороны PAM (проверено на живом `sshd`):
+
+| Шаг | Что возвращает `pam_unix` | Что видит человек |
+| --- | --- | --- |
+| `pam_authenticate` (верный пароль) | `PAM_SUCCESS` | — |
+| `pam_acct_mgmt` | `PAM_NEW_AUTHTOK_REQD` (12) | «неверный пароль» в DM, `You are required to change your password immediately` в SSH |
+
+То есть пароль **правильный**, но система отказывает в сессии, пока пароль
+не сменят. SSH без TTY сменить его не может («Password change required but
+no TTY available»), отсюда и ощущение «сломался и DM, и SSH».
+
+**Что теперь делает `botyaradm`:**
+
+* различает состояния учётной записи (`passwd -S` + shadow): `ok`,
+  `password_expired`, `account_expired`, `locked`, `no_password`, `unknown`;
+* на экране входа объясняет причину вместо всегда одинакового «неверный
+  пароль»;
+* предлагает сменить пароль прямо на экране входа (клавиша `F2`,
+  `pam_chauthtok` того же PAM-стека). В режиме `greetd` просроченный пароль
+  меняет сам `greetd` в рамках сессии (`worker.rs` вызывает `pam_chauthtok`
+  при `PAM_NEW_AUTHTOK_REQD`), поэтому достаточно вводить запросы, которые
+  он показывает: текущий пароль → новый → подтверждение;
+* `botyaradm --doctor` показывает строку `password_expiry` со списком
+  учётных записей с просроченным паролем.
+
+Починить вручную (из TTY или по SSH под своей учётной записью):
+
+```bash
+passwd                 # сменить свой пароль — состояние восстановится
+sudo chage -l логин    # посмотреть сроки: «Password expires», «Account expires»
+sudo chage -d $(date +%Y-%m-%d) логин   # «пароль сменён сегодня»
+sudo usermod -U логин  # если учётная запись заблокирована (passwd -S: L)
+```
+
+Если `passwd -S логин` показывает `L` — это всё-таки блокировка (например,
+`usermod -L` или `pam_faillock`), и её снимает `usermod -U` (для `faillock` —
+`faillock --user логин --reset`).
 
 ---
 
@@ -772,6 +888,8 @@ python3 ~/.config/botyaradm/main.py --uninstall
 | `p` | Открыть меню питания (перезагрузка / выключение / спящий режим) |
 | `/` | Поиск по темам, фильтрам или настройкам (`botyaramatch`) |
 | `Любая клавиша` (при таймере) | Отменить автозапуск |
+| `Esc` (на экране пароля) | Перейти в настоящий `tty` (в режиме greetd) или выйти из приложения |
+| `F2` (на экране пароля) | Сменить пароль, если он просрочен |
 | `q` / `Esc` / `Ctrl+C` | Выйти / отменить |
 
 ### Параметры командной строки (`main.py`)

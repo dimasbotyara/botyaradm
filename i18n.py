@@ -159,6 +159,108 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "pwd_checking": " [*] Проверка пароля...",
         "pwd_hints": " [Enter] Войти  [Backspace] Стереть  [Esc] Назад в TTY",
         "pwd_invalid": "Неверный пароль. Попробуй ещё раз.",
+        "pwd_enter_tty": "Нажми Esc ещё раз, чтобы открыть TTY…",
+        "pwd_enter_tty_esc": " [Esc] Войти в TTY (tty{vt})",
+        "pwd_greetd_hook_missing": (
+            "Пароль запрашивает greetd, а не botyaradm: настройка «Запрашивать пароль» "
+            "выключена, но в /etc/pam.d/greetd нет хука. Запустите greetd-install.sh ещё раз."
+        ),
+        "pwd_hints_tty": " [Enter] Войти  [Esc] В TTY (tty{vt})  [F2] Сменить пароль",
+
+        # Причины отказа при входе (auth.py / greetd_ipc.py)
+        "auth_state_password_expired": (
+            "Пароль пользователя {user} верный, но ПРОСРОЧЕН.\n"
+            "  Пока пароль не сменён, PAM отказывает во всех входах сразу:\n"
+            "  и в дисплей-менеджере, и по SSH (SSH без TTY не может\n"
+            "  предложить сменить пароль), и в консоли.\n"
+            "  Это и есть случай «верный пароль не принимается нигде».\n"
+            "  Исправить: [F2] на экране входа — смена пароля здесь же;\n"
+            "  из-под root: chage -d $(date +%Y-%m-%d) {user}  (или passwd {user})."
+        ),
+        "auth_state_account_expired": (
+            "Учётная запись пользователя {user} истекла (срок действия аккаунта,\n"
+            "  параметр `chage -E`). Пароль при этом может быть верным.\n"
+            "  Исправить из-под root: chage -E -1 {user}   (снять срок действия)"
+        ),
+        "auth_state_locked": (
+            "Учётная запись пользователя {user} ЗАБЛОКИРОВАНА.\n"
+            "  Пароль верный, но вход запрещён. Из-под root: passwd -u {user}\n"
+            "  (убери «!» перед хэшем в /etc/shadow). Проверь также pam_faillock\n"
+            "  после серии неудачных попыток: faillock --user {user} --reset"
+        ),
+        "auth_state_no_password": (
+            "У пользователя {user} вообще нет пароля (в /etc/shadow пустое поле).\n"
+            "  По SSH и в dm такой вход запрещён. Задай пароль: passwd {user}"
+        ),
+        "auth_state_unavailable": (
+            "Не удалось проверить пароль пользователя {user}: подсистема PAM\n"
+            "  сообщает о сбое, а не о неверном пароле. Проверь /etc/pam.d/login\n"
+            "  и строки модулей pam_unix в /etc/pam.d/."
+        ),
+        "greetd_auth_expired": (
+            "Пароль верный, но просрочен — greetd/PAM требует его сменить.\n"
+            "  Пока пароль не сменён, вход не состоится ни здесь, ни по SSH.\n"
+            "  Смени пароль на экране входа [F2] или из-под root: passwd {user}"
+        ),
+        "greetd_auth_locked": (
+            "Учётная запись заблокирована. Разблокируй из-под root:\n"
+            "  passwd -u <пользователь>   (и проверь faillock --user <пользователь>)"
+        ),
+        "greetd_auth_stale": (
+            "PAM-сессия greetd больше не активна («no session under configuration»),\n"
+            "  а ошибка выше относилась к предыдущей попытке. Экран входа начнёт\n"
+            "  вход заново — пароль не при чём."
+        ),
+
+        # Смена пароля (menu.py / password_change.py)
+        "pwd_change_short": "Сменить пароль",
+        "pwd_change_heading": "Смена пароля: {user}",
+        "pwd_change_box_title": "Новый пароль",
+        "pwd_change_old_label": "Текущий пароль",
+        "pwd_change_new_label": "Новый пароль",
+        "pwd_change_again_label": "Повтор нового",
+        "pwd_change_rules_hint": " Требования к паролю проверяет PAM (pam_pwquality/cracklib)",
+        "pwd_change_hints": " [Tab] Поле  [Enter] Далее/Сменить  [Esc] Назад",
+        "pwd_change_checking": " [*] Меняю пароль...",
+        "pwd_change_empty": "Пароль не может быть пустым.",
+        "pwd_change_same": "Новый пароль совпадает с текущим.",
+        "pwd_change_mismatch": "Пароли не совпадают. Введи новый ещё раз.",
+        "pwd_change_weak": "PAM отклонил пароль: он слишком простой или не проходит проверку качества.",
+        "pwd_change_wrong_old": "Текущий пароль неверен.",
+        "pwd_change_not_expired": "Пароль не просрочен — менять его через этот экран не нужно.",
+        "pwd_change_denied_other_user": (
+            "Чужой пароль может сменить только root — в greetd это делает сам greetd"
+        ),
+        "pwd_change_failed": "Не удалось сменить пароль: {err}",
+        "pwd_change_no_tool": "Утилита passwd не найдена, а libpam недоступна.",
+        "pwd_change_done": "Пароль изменён. Войди с новым паролем.",
+
+        # Выход в TTY (vt_utils.py / tty_session.py)
+        "tty_session_name": "TTY (оболочка входа)",
+        "tty_switch_blocked": (
+            "Не удалось переключить консоль на tty{vt}: VT перехвачен графической\n"
+            "  сессией или у процесса нет прав. Нажми Ctrl+Alt+F2 (или F3…F6), чтобы\n"
+            "  перейти в текстовую консоль вручную; вернуться — Ctrl+Alt+F1."
+        ),
+        "tty_no_console": (
+            "Настоящая консоль недоступна: система работает без виртуальных\n"
+            "  терминалов (контейнер/последовательная консоль). Переключись в TTY\n"
+            "  через Ctrl+Alt+F2…F6 или подключись по SSH."
+        ),
+        "tty_manual_hint": (
+            "[botyaradm] Чтобы попасть в настоящий TTY, нажми Ctrl+Alt+F2 (F3…F6).\n"
+            "[botyaradm] Вернуться на экран входа — Ctrl+Alt+F1."
+        ),
+        "tty_exec_failed": "Не удалось запустить оболочку {shell}: {err}",
+        "greetd_tty_switch_failed": "[botyaradm] Не удалось перейти в TTY: {err}",
+        "greetd_esc_hint": (
+            "[botyaradm] Esc на экране входа ведёт в настоящий TTY (tty{vt}).\n"
+            "[botyaradm] Если этого не произошло — нажми Ctrl+Alt+F2: там ждёт обычный вход."
+        ),
+        "greetd_exited_with_session": (
+            "[botyaradm] Сессия запущена — экран входа передал управление и завершился."
+        ),
+
 
         # Меню питания (menu.py)
         "power_reboot_title": "Перезагрузить",
@@ -212,6 +314,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "opt_ask_user_always": "Всегда спрашивать пользователя",
         "opt_default_user": "Пользователь по умолчанию",
         "opt_require_password": "Запрашивать пароль при входе",
+        "opt_require_password_hook_missing": "в greetd не работает: перезапустите greetd-install.sh",
         "opt_git_update": "Проверить обновления (git pull)",
         "opt_git_press_enter": "Нажми Enter",
         "opt_git_no_repo": "Нет .git",
@@ -404,6 +507,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_pull_err": "Ошибка git pull: {err}",
         "upd_up_to_date": "Уже установлена последняя версия botyaradm.",
         "upd_downloaded": "Обновления загружены.",
+        "upd_system_setup_needed": (
+            "⚠ Код обновлён, но системная часть — нет: чтобы «вход без пароля» в greetd "
+            "заработал, один раз выполни от root: sudo ./greetd-install.sh"
+        ),
         "upd_installed": "Обновление установлено ({summary}). botyaradm перезапустится автоматически для применения.",
 
         # greetd
@@ -547,6 +654,107 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "pwd_checking": " [*] Verifying password...",
         "pwd_hints": " [Enter] Login  [Backspace] Erase  [Esc] Back to TTY",
         "pwd_invalid": "Wrong password. Please try again.",
+        "pwd_enter_tty": "Press Esc again to open a TTY…",
+        "pwd_enter_tty_esc": " [Esc] Open TTY (tty{vt})",
+        "pwd_greetd_hook_missing": (
+            "greetd itself asks for the password, not botyaradm: the 'Ask for password' "
+            "setting is off, but /etc/pam.d/greetd has no hook. Re-run greetd-install.sh."
+        ),
+        "pwd_hints_tty": " [Enter] Login  [Esc] Go to TTY (tty{vt})  [F2] Change password",
+
+        # Login failure reasons (auth.py / greetd_ipc.py)
+        "auth_state_password_expired": (
+            "The password for {user} is CORRECT but EXPIRED.\n"
+            "  While it stays expired PAM rejects every login at once: the display\n"
+            "  manager, SSH (which cannot offer a password change without a TTY)\n"
+            "  and the console. That is the classic \"correct password rejected\n"
+            "  everywhere\" case.\n"
+            "  Fix: press [F2] on the login screen to change it here, or as root:\n"
+            "  chage -d $(date +%Y-%m-%d) {user}   (or passwd {user})."
+        ),
+        "auth_state_account_expired": (
+            "The account of {user} has EXPIRED (account expiry, `chage -E`).\n"
+            "  The password itself may still be correct.\n"
+            "  Fix as root: chage -E -1 {user}   (clear the expiry date)"
+        ),
+        "auth_state_locked": (
+            "The account of {user} is LOCKED. The password is correct, but login\n"
+            "  is forbidden. As root: passwd -u {user} (remove the leading \"!\" in\n"
+            "  /etc/shadow). Also check pam_faillock after repeated failures:\n"
+            "  faillock --user {user} --reset"
+        ),
+        "auth_state_no_password": (
+            "{user} has no password at all (empty field in /etc/shadow).\n"
+            "  SSH and display managers refuse such logins. Set one: passwd {user}"
+        ),
+        "auth_state_unavailable": (
+            "Could not verify the password of {user}: the PAM subsystem reports a\n"
+            "  failure rather than a wrong password. Check /etc/pam.d/login and the\n"
+            "  pam_unix lines in /etc/pam.d/."
+        ),
+        "greetd_auth_expired": (
+            "The password is correct but expired — greetd/PAM requires a change.\n"
+            "  Until it is changed no login works here or over SSH.\n"
+            "  Press [F2] on the login screen, or as root: passwd <user>"
+        ),
+        "greetd_auth_locked": (
+            "The account is locked. Unlock it as root:\n"
+            "  passwd -u <user>   (and check faillock --user <user>)"
+        ),
+        "greetd_auth_stale": (
+            "The greetd PAM session is no longer active (\"no session under\n"
+            "  configuration\"); the message above belonged to the previous attempt.\n"
+            "  The login screen will start over — the password is not the issue."
+        ),
+
+        # Password change (menu.py / password_change.py)
+        "pwd_change_short": "Change password",
+        "pwd_change_heading": "Change password: {user}",
+        "pwd_change_box_title": "New password",
+        "pwd_change_old_label": "Current password",
+        "pwd_change_new_label": "New password",
+        "pwd_change_again_label": "Repeat new",
+        "pwd_change_rules_hint": " Password policy is enforced by PAM (pam_pwquality/cracklib)",
+        "pwd_change_hints": " [Tab] Field  [Enter] Next/Change  [Esc] Back",
+        "pwd_change_checking": " [*] Changing password...",
+        "pwd_change_empty": "The password cannot be empty.",
+        "pwd_change_same": "The new password matches the current one.",
+        "pwd_change_mismatch": "Passwords do not match. Enter the new one again.",
+        "pwd_change_weak": "PAM rejected the password: it is too weak or fails the quality check.",
+        "pwd_change_wrong_old": "The current password is incorrect.",
+        "pwd_change_not_expired": "The password is not expired, so this screen will not change it.",
+        "pwd_change_denied_other_user": (
+            "Only root can change another user's password — in greetd, greetd does it"
+        ),
+        "pwd_change_failed": "Could not change the password: {err}",
+        "pwd_change_no_tool": "The passwd utility is missing and libpam is unavailable.",
+        "pwd_change_done": "Password changed. Log in with the new password.",
+
+        # Leaving to a TTY (vt_utils.py / tty_session.py)
+        "tty_session_name": "TTY (login shell)",
+        "tty_switch_blocked": (
+            "Could not switch the console to tty{vt}: the VT is grabbed by a\n"
+            "  graphical session or the process lacks permission. Press Ctrl+Alt+F2\n"
+            "  (or F3…F6) to reach a text console manually; Ctrl+Alt+F1 returns."
+        ),
+        "tty_no_console": (
+            "No real console is available: this system has no virtual terminals\n"
+            "  (container / serial console). Use Ctrl+Alt+F2…F6 or connect over SSH."
+        ),
+        "tty_manual_hint": (
+            "[botyaradm] To reach a real TTY press Ctrl+Alt+F2 (F3…F6).\n"
+            "[botyaradm] Ctrl+Alt+F1 returns to the login screen."
+        ),
+        "tty_exec_failed": "Could not start the shell {shell}: {err}",
+        "greetd_tty_switch_failed": "[botyaradm] Could not switch to a TTY: {err}",
+        "greetd_esc_hint": (
+            "[botyaradm] Esc on the login screen opens a real TTY (tty{vt}).\n"
+            "[botyaradm] If nothing happened, press Ctrl+Alt+F2 for a regular login."
+        ),
+        "greetd_exited_with_session": (
+            "[botyaradm] The session has started — the login screen handed over and exited."
+        ),
+
 
         # Power menu (menu.py)
         "power_reboot_title": "Reboot",
@@ -600,6 +808,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "opt_ask_user_always": "Always ask for user",
         "opt_default_user": "Default user",
         "opt_require_password": "Require password on login",
+        "opt_require_password_hook_missing": "not effective in greetd: re-run greetd-install.sh",
         "opt_git_update": "Check for updates (git pull)",
         "opt_git_press_enter": "Press Enter",
         "opt_git_no_repo": "No .git",
@@ -792,6 +1001,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "upd_pull_err": "git pull error: {err}",
         "upd_up_to_date": "botyaradm is already up to date.",
         "upd_downloaded": "Updates downloaded.",
+        "upd_system_setup_needed": (
+            "⚠ Code updated, but the system part was not: to make passwordless login "
+            "work in greetd, run once as root: sudo ./greetd-install.sh"
+        ),
         "upd_installed": "Update installed ({summary}). botyaradm will restart automatically to apply it.",
 
         # greetd

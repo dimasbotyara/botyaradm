@@ -18,11 +18,13 @@ import shlex
 import shutil
 import socket
 import struct
+import time
 from pathlib import Path
 from typing import Any
 
 from config import BOOT_MARKER_FILE, TTY_OPTION_EXEC, atomic_write_text
 from detector import get_session_desktop_env, get_session_type
+from i18n import tr
 
 _BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 _NOLOGIN_SHELLS = frozenset({"nologin", "false", "sync", "halt", "shutdown"})
@@ -107,6 +109,46 @@ class GreetdError(Exception):
         self.error_type = error_type
 
 
+# Слова-маркеры PAM-сообщений: по ним отличаем «пароль верный, но просрочен»
+# от «пароль неверный». Тексты приходят от pam_unix на языке системы, поэтому
+# список намеренно покрывает и английские, и русские формулировки.
+_EXPIRED_MARKERS = (
+    "expired",
+    "no longer valid",
+    "new one required",
+    "change your password",
+    "must change",
+    "password has expired",
+    "просроч",
+    "устарел",
+    "истек",
+    "сменить пароль",
+    "недействителен",
+    "требуется новый",
+)
+_LOCKED_MARKERS = (
+    "locked",
+    "account is locked",
+    "заблокир",
+    "учётная запись заблокирована",
+)
+
+
+def classify_auth_failure(description: str) -> str:
+    """
+    Определяет причину ошибки greetd/PAM по тексту.
+
+    Возвращает "expired" (пароль верный, но требует смены), "locked"
+    (учётная запись заблокирована) или "invalid".
+    """
+    lowered = (description or "").lower()
+    if any(marker in lowered for marker in _EXPIRED_MARKERS):
+        return "expired"
+    if any(marker in lowered for marker in _LOCKED_MARKERS):
+        return "locked"
+    return "invalid"
+
+
 class GreetdClient:
     """
     Низкоуровневый клиент UNIX-сокета greetd.
@@ -189,12 +231,32 @@ class GreetdClient:
             raise GreetdError("Unexpected non-object JSON from greetd", error_type="ipc_error")
         return parsed
 
-    def request(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Отправляет JSON-запрос в greetd и возвращает JSON-ответ."""
+    def request(
+        self,
+        payload: dict[str, Any],
+        *,
+        retry_on_disconnect: bool = False,
+    ) -> dict[str, Any]:
+        """
+        Отправляет JSON-запрос в greetd и возвращает JSON-ответ.
+
+        `retry_on_disconnect` включается только для запросов, которые безопасно
+        повторить. Раньше при любом OSError запрос отправлялся повторно — в том
+        числе `post_auth_message_response` и `start_session`. Если первый запрос
+        всё-таки дошёл до greetd, повторная отправка пароля могла быть
+        обработана как «неверный пароль» (а повторный `start_session` —
+        как «no session under configuration»).
+        """
         sock = self._connect()
         try:
             return self._exchange(sock, payload)
         except (BrokenPipeError, ConnectionResetError):
+            if not retry_on_disconnect:
+                self.close()
+                raise GreetdError(
+                    "Connection to greetd was lost while sending the request",
+                    error_type="ipc_error",
+                )
             # Переоткрываем сокет один раз, если демон закрыл старый дескриптор
             self.close()
             sock = self._connect()
@@ -230,7 +292,7 @@ class GreetdClient:
     def cancel_session(self) -> None:
         """Безопасно отменяет незапущенную сессию greetd (игнорируя ошибки)."""
         try:
-            self.request({"type": "cancel_session"})
+            self.request({"type": "cancel_session"}, retry_on_disconnect=True)
         except GreetdError:
             pass
 
@@ -251,6 +313,78 @@ class GreetdAuthSession:
         self.info_messages: list[str] = []
         self.error_text: str = ""
         self.error_type: str = ""
+        # "invalid" | "expired" | "locked" | "error" | ""
+        self.failure_kind: str = ""
+        # Можно ли просто попросить пароль ещё раз (иначе нужен полный рестарт)
+        self.retryable: bool = True
+
+    @property
+    def password_expired(self) -> bool:
+        """True, если greetd/PAM сообщил, что пароль верный, но просрочен."""
+        return self.failure_kind == "expired"
+
+    @property
+    def account_locked(self) -> bool:
+        """True, если greetd/PAM сообщил, что учётная запись заблокирована."""
+        return self.failure_kind == "locked"
+
+    @property
+    def session_ready(self) -> bool:
+        """True, если PAM-сессия прошла и готова к start_session."""
+        return self.state == "ready"
+
+    def failure_message(self) -> str:
+        """
+        Человекочитаемая причина последнего отказа.
+
+        Для просроченного пароля объясняет, что делать (сменить пароль), —
+        именно этот случай обычно выглядит как «и в dm, и по SSH пароль
+        неверный».
+        """
+        if self.failure_kind == "expired":
+            return tr("greetd_auth_expired")
+        if self.failure_kind == "locked":
+            return tr("greetd_auth_locked")
+        if self.failure_kind == "stale":
+            return tr("greetd_auth_stale")
+        if self.failure_kind == "error":
+            return self.error_text or tr("auth_state_unavailable", user=self.username)
+        return tr("pwd_invalid")
+
+    def _reset_error(self) -> None:
+        self.error_text = ""
+        self.error_type = ""
+        self.retryable = True
+        self.failure_kind = ""
+
+    def _set_error(self, resp: dict[str, Any]) -> None:
+        self.error_type = str(resp.get("error_type", "error"))
+        self.error_text = str(resp.get("description", "Authentication failed"))
+        # По документации greetd-ipc: error_type == "auth_error" — это именно
+        # «не пустили по паролю», а "error" — любой другой сбой (IPC, PAM,
+        # нет сессии под настройкой и т. п.). Раньше оба случая считались
+        # «неверный пароль», из-за чего реальную причину было не видно.
+        if self.error_type == "auth_error":
+            self.failure_kind = classify_auth_failure(self.error_text)
+            self.retryable = True
+        else:
+            self.failure_kind = "error"
+            self.retryable = False
+        if self.failure_kind in ("expired", "locked"):
+            # Тот же пароль второй раз ничего не изменит: нужна смена пароля
+            # или разблокировка учётной записи, а не повторный ввод.
+            self.retryable = False
+        lowered = self.error_text.lower()
+        if "no session under configuration" in lowered:
+            # Сессия PAM уже разобрана (например, наш же `cancel_session`
+            # успел сработать раньше, чем пришёл ответ). Это НЕ неверный
+            # пароль: просим вызывающий код начать вход заново.
+            self.failure_kind = "stale"
+            self.retryable = True
+        elif "session not active" in lowered or "session already" in lowered:
+            self.failure_kind = "stale"
+            self.retryable = True
+        self.state = "error"
 
     def _consume_response(self, resp: dict[str, Any]) -> str:
         """
@@ -263,8 +397,8 @@ class GreetdAuthSession:
             if msg_kind == "success":
                 self.state = "ready"
                 self.prompt_text = ""
-                self.error_text = ""
-                self.error_type = ""
+                self._reset_error()
+                self.info_messages.clear()
                 return self.state
 
             if msg_kind == "auth_message":
@@ -285,39 +419,139 @@ class GreetdAuthSession:
                 return self.state
 
             if msg_kind == "error":
-                self.state = "error"
-                self.error_type = str(resp.get("error_type", "error"))
-                self.error_text = str(resp.get("description", "Authentication failed"))
-                self.client.cancel_session()
+                self._set_error(resp)
+                if self.failure_kind == "stale":
+                    # PAM-сессия уже разобрана, и настоящая причина отказа
+                    # потерялась бы вместе с ней. Спрашиваем состояние
+                    # учётной записи напрямую — чаще всего пароль просто
+                    # просрочен (chage -d 0 / истёк PASS_MAX_DAYS), и тогда
+                    # PAM считает верный пароль «протухшим».
+                    try:
+                        from auth import get_account_state
+
+                        state = get_account_state(self.username)
+                    except Exception:
+                        state = "unknown"
+                    if state in ("password_expired", "account_expired"):
+                        self.failure_kind = "expired"
+                    elif state == "locked":
+                        self.failure_kind = "locked"
+                # `cancel_session` здесь НЕ вызываем: исходная сессия всё равно
+                # уже завершилась с ошибкой, а лишний запрос по сокету только
+                # плодит гонки (и «съедал» причину отказа в старой логике).
                 return self.state
 
             self.state = "error"
             self.error_type = "ipc_error"
             self.error_text = f"Unexpected response from greetd: {resp!r}"
-            self.client.cancel_session()
+            self.retryable = False
+            self.failure_kind = "error"
             return self.state
 
     def begin(self, username: str) -> str:
-        """Начинает PAM-сессию в greetd для выбранного пользователя."""
+        """
+        Начинает PAM-сессию в greetd для выбранного пользователя.
+
+        ВАЖНО: если предыдущая незавершённая сессия отменяется через
+        `cancel_session`, greetd обрабатывает отмену АСИНХРОННО. Сразу
+        следующий `create_session` ещё видит старую сессию и отвечает
+        "a session is already being configured" — а старый код трактовал это
+        как «неверный пароль» и зацикливал экран ввода. Поэтому отмена и
+        создание новой сессии идут отдельными вызовами, а при такой ошибке
+        делается короткая пауза и повтор.
+        """
         if self.state in ("ready", "prompt_secret", "prompt_visible"):
-            self.client.cancel_session()
+            self.cancel()
         self.username = username
         self.info_messages.clear()
-        self.error_text = ""
-        self.error_type = ""
-        resp = self.client.create_session(username)
-        return self._consume_response(resp)
+        self._reset_error()
+        resp = self._create_session_with_retry(username)
+        state = self._consume_response(resp)
+        # «no session under configuration» на этапе создания — почти всегда
+        # последствие нашего же недавнего cancel_session: greetd ещё не успел
+        # убрать старую сессию. Это не ошибка пароля и лечится повтором.
+        for _ in range(2):
+            if self.failure_kind != "stale":
+                break
+            time.sleep(0.2)
+            self.username = username
+            self.info_messages.clear()
+            self._reset_error()
+            resp = self._create_session_with_retry(username)
+            state = self._consume_response(resp)
+        return state
+
+    def _create_session_with_retry(self, username: str) -> dict[str, Any]:
+        """create_session с повтором на «сессия уже настраивается»."""
+        attempts = 4
+        resp: dict[str, Any] = {}
+        for attempt in range(attempts):
+            try:
+                resp = self.client.create_session(username)
+            except GreetdError as exc:
+                # Транспорт может сам поднять исключение — «сессия уже
+                # настраивается» всё равно лечится повтором, остальное нет.
+                description = exc.description.lower()
+                busy = (
+                    "already being configured" in description
+                    or "already scheduled" in description
+                )
+                if not busy or attempt == attempts - 1:
+                    raise
+                self.client.cancel_session()
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            if resp.get("type") != "error":
+                return resp
+            description = str(resp.get("description", "")).lower()
+            busy = (
+                "already being configured" in description
+                or "already scheduled" in description
+            )
+            if not busy or attempt == attempts - 1:
+                return resp
+            # Даём greetd завершить отмену предыдущей сессии.
+            self.client.cancel_session()
+            time.sleep(0.15 * (attempt + 1))
+        return resp
 
     def submit(self, answer: str) -> str:
         """Отправляет введённый пароль / код в greetd."""
         resp = self.client.post_auth_message_response(answer)
         return self._consume_response(resp)
 
+    def submit_result(self, answer: str) -> tuple[bool, str]:
+        """
+        Отправляет ответ и возвращает (успех_этапа, текст_ошибки).
+
+        Успех этапа — это и новый запрос ввода (например, «Retype new
+        password:» после смены просроченного пароля), и готовая сессия.
+        """
+        try:
+            state = self.submit(answer)
+        except GreetdError as exc:
+            return False, exc.description
+        if state in ("ready", "prompt_secret", "prompt_visible"):
+            return True, ""
+        return False, self.failure_message()
+
     def cancel(self) -> None:
         """Отменяет текущую незапущенную PAM-сессию greetd."""
         if self.state in ("ready", "prompt_secret", "prompt_visible"):
             self.client.cancel_session()
         self.state = "idle"
+        self.prompt_text = ""
+
+    def restart(self, username: str) -> str:
+        """
+        Полный перезапуск PAM-сессии для нового пароля.
+
+        Нужен после того, как пароль сменили или когда greetd сообщил
+        несбрасываемую ошибку ("no session under configuration").
+        """
+        self.state = "idle"
+        self.client.cancel_session()
+        return self.begin(username)
 
     def mark_started(self) -> None:
         """Помечает сессию как успешно переданную на запуск в greetd."""

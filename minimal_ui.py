@@ -1050,8 +1050,17 @@ def verify_minimal_password(
     echo_input: bool = False,
     prompt_label: str | None = None,
     max_attempts: int = 3,
+    on_auth_failure: Any = None,
+    offer_password_change: bool = False,
 ) -> bool:
-    """Минималистичная проверка пароля в стиле вывода терминала."""
+    """
+    Минималистичная проверка пароля в стиле вывода терминала.
+
+    `on_auth_failure(username, answer) -> str` позволяет объяснить причину
+    отказа (пароль просрочен / учётка заблокирована) вместо постоянного
+    «неверный пароль». `offer_password_change` даёт возможность сменить
+    просроченный пароль прямо здесь (ввод «:passwd»).
+    """
     pal = AnsiPalette(effective_theme_id(user_settings), enabled=should_use_color(color_mode))
     label = prompt_label or _msg(f"Пароль для {username}: ", f"Password for {username}: ")
     for attempt in range(max_attempts):
@@ -1063,11 +1072,46 @@ def verify_minimal_password(
         except (EOFError, KeyboardInterrupt):
             print()
             return False
+        if offer_password_change and answer.strip() == ":passwd":
+            if _minimal_password_change(pal, username):
+                continue
+            print(pal.paint("dim", f"  {_msg('Отменено.', 'Cancelled.')}"))
+            continue
         if verify_fn(username, answer):
             return True
-        if attempt + 1 < max_attempts:
+        reason = ""
+        if on_auth_failure is not None:
+            try:
+                reason = on_auth_failure(username, answer) or ""
+            except Exception:
+                reason = ""
+        if reason:
+            print(pal.paint("error", f"  {reason}"), file=sys.stderr)
+        elif attempt + 1 < max_attempts:
             print(pal.paint("error", f"  {tr('pwd_invalid')}"))
-    print(pal.paint("error", f"  {_msg('Ошибка авторизации.', 'Authentication failed.')}"), file=sys.stderr)
+        if attempt + 1 < max_attempts and offer_password_change:
+            print(pal.paint("dim", f"  {_msg('Подсказка: :passwd — сменить пароль.', 'Hint: :passwd — change the password.')}"))
+    if max_attempts > 1:
+        print(pal.paint("error", f"  {_msg('Ошибка авторизации.', 'Authentication failed.')}"), file=sys.stderr)
+    return False
+
+
+def _minimal_password_change(pal: "AnsiPalette", username: str) -> bool:
+    """Смена просроченного пароля в минималистичном режиме. True при успехе."""
+    from password_change import change_password
+
+    print(pal.paint("accent", f"  {tr('pwd_change_heading', user=username)}", bold=True))
+    old = getpass.getpass(pal.paint("accent", f"  {tr('pwd_change_old_label')}: "))
+    new = getpass.getpass(pal.paint("accent", f"  {tr('pwd_change_new_label')}: "))
+    again = getpass.getpass(pal.paint("accent", f"  {tr('pwd_change_again_label')}: "))
+    if new != again:
+        print(pal.paint("error", f"  {tr('pwd_change_mismatch')}"))
+        return False
+    ok, err = change_password(username, old, new)
+    if ok:
+        print(pal.paint("success", f"  {tr('pwd_change_done')}"))
+        return True
+    print(pal.paint("error", f"  {err}"))
     return False
 
 

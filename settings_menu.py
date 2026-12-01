@@ -1655,6 +1655,24 @@ def _theme_schedule_screen(
             scroll_offset = max(0, selected_idx - visible_items + 1)
 
 
+def _pam_hook_installed() -> bool:
+    """
+    Стоит ли в /etc/pam.d/greetd хук pam_nopasswd.py.
+
+    Без него greetd спрашивает пароль всегда, даже при выключенной настройке:
+    пароль запрашивает именно демон, а не botyaradm.
+    """
+    try:
+        from pathlib import Path
+
+        pam_file = Path("/etc/pam.d/greetd")
+        return pam_file.is_file() and "pam_nopasswd.py" in pam_file.read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except Exception:
+        return False
+
+
 def _bool_label(value: bool) -> str:
     return tr("yes") if value else tr("no")
 
@@ -1901,7 +1919,12 @@ def _settings_main(
             {
                 "key": "require_password",
                 "label": tr("opt_require_password"),
-                "value": _bool_label(bool(result.get("require_password", False))),
+                "value": _bool_label(bool(result.get("require_password", False)))
+                + (
+                    ""
+                    if bool(result.get("require_password", False)) or _pam_hook_installed()
+                    else f"  ({tr('opt_require_password_hook_missing')})"
+                ),
                 "enabled": True,
             }
         )
