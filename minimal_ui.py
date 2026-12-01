@@ -48,7 +48,7 @@ from config import (
 from detector import detect_sessions, get_session_desktop_env, get_session_type
 from fuzzy_search import filter_indices
 from greetings import get_greeting
-from history import get_last_used, sort_sessions
+from history import get_last_used, get_last_user, sort_sessions, sort_users
 from i18n import (
     LANGUAGE_NAMES,
     LANGUAGE_OPTIONS,
@@ -1012,6 +1012,9 @@ def select_minimal_user(
 ) -> str | None:
     """Инлайн-выбор пользователя в минимальном режиме."""
     pal = AnsiPalette(effective_theme_id(user_settings), enabled=should_use_color(color_mode))
+    # Как и в curses-меню: недавно использованный пользователь — сверху.
+    users = sort_users(list(users))
+    last_user = get_last_user()
     default_user = str(user_settings.get("default_user", users[0]))
     def_idx = users.index(default_user) if default_user in users else 0
 
@@ -1021,7 +1024,12 @@ def select_minimal_user(
         is_def = idx - 1 == def_idx
         mark = pal.paint("accent", f"{user_settings.get('pointer_style', POINTER_STYLE)} ") if is_def else "   "
         name_txt = pal.paint("selected" if is_def else "unselected", uname)
-        note = pal.paint("last", f" ({_msg('по умолч.', 'default')})") if is_def else ""
+        notes = []
+        if last_user is not None and uname == last_user:
+            notes.append(_msg("посл. вход", "last used"))
+        if is_def:
+            notes.append(_msg("по умолч.", "default"))
+        note = pal.paint("last", f" ({', '.join(notes)})") if notes else ""
         print(f"  {mark}{pal.paint('accent', f'[{idx}]')} {name_txt}{note}")
 
     while True:

@@ -39,10 +39,10 @@
 - 🕰️ **Честный 12ч режим** — часы с корректным суффиксом `AM`/`PM` в любой локали (раньше в русской локали `ru_RU.UTF-8` суффикс пропадал из-за особенности `strftime("%p")`).
 - 🧹 **Автоматическая очистка терминала до и после работы** — всегда очищает экран перед запуском TUI и после выхода или старта сессии.
 - 🔍 **Автопоиск DE/WM** — сканирует `/usr/share/xsessions/*.desktop`, `/usr/share/wayland-sessions/*.desktop`, а также проверяет 35+ известных команд из `KNOWN_SESSIONS` в `PATH`.
-- ⚡ **Умная история и сортировка** — атомарно сохраняет счётчик запусков и время последнего использования в `history.json`, поднимая частые и недавние сессии наверх списка.
+- ⚡ **Умная история и сортировка** — атомарно сохраняет счётчик запусков и время последнего использования в `history.json`, поднимая частые и недавние сессии наверх списка с маркером `*посл.`; **список пользователей сортируется так же** — тот, под кем входили последним, оказывается сверху (история ведётся в `users.json`).
 - ⏱️ **Живой таймер автозапуска** — при первом старте ПК запускает последнюю использованную DE/WM после настраиваемой паузы (по умолчанию `5` секунд) с ASCII-прогресс-баром (`[########..]`); отменяется любой клавишей и **автоматически отключается при возврате после выхода («Выход») из DE**.
 - 💬 **100+ приветствий по времени суток** — неповторяющиеся случайные фразы для ночи, раннего утра, утра, дня, вечера и позднего вечера.
-- 🚀 **Поддержка X11, Wayland и TTY**:
+- 🚀 **Поддержка X11, Wayland и TTY** — у каждой сессии в меню стоит бейдж `[X11]` / `[Wayland]` / `[TTY]` (в том числе в списке «Скрыть DE/WM» в настройках):
   - **X11**: создаёт `~/.xinitrc.botyaradm` (подгружая `~/.Xresources` и `~/.xprofile`, не трогая ваш `~/.xinitrc`) и передаёт управление через `startx`.
   - **Wayland**: выставляет `XDG_SESSION_TYPE=wayland` и запускает композитор с чистым login-окружением.
   - **TTY**: запускает интерактивную оболочку пользователя (в режиме `greetd`) или аккуратно возвращает управление в shell.
@@ -251,7 +251,8 @@ chmod +x greetd-install.sh
    sudo sed -i '1i auth       sufficient pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd.py' /etc/pam.d/greetd
    sudo groupadd -f botyaradm-nopasswd && sudo usermod -aG botyaradm-nopasswd "$USER"
    ```
-   `botyaradm --doctor` покажет, установлен ли хук (`pam_passwordless_hook`).
+   `botyaradm --doctor` покажет, установлен ли хук (`pam_passwordless_hook`) и не пуста ли группа (`pam_nopasswd_group`).
+   Строка выше добавляет в группу **только текущего** пользователя — остальных (и всех, кого создадите позже) добавляйте командой `sudo usermod -aG botyaradm-nopasswd имя`. Кто попадает в группу, как из неё убрать и что изменится — в разделе «Группа `botyaradm-nopasswd`» ниже.
 7. **Перезагрузите компьютер** — на `tty1` вас встретит `botyaradm`!
 
 ---
@@ -455,7 +456,7 @@ auth  sufficient  pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd
 * настройка `require_password` в `/var/lib/botyaradm/settings.json` **явно**
   выключена (нет файла/ключа/битый JSON → пароль спрашивается, как раньше);
 * пользователь входит в группу `botyaradm-nopasswd` (её наполняет установщик
-  обычными пользователями с `uid ≥ 1000`);
+  обычными пользователями с `uid` 1000–59999 и настоящим shell);
 * пользователь не `root` и вызов пришёл именно от сервиса `greetd`
   (для `sshd`, `sudo`, `login` скрипт всегда возвращает «спросить пароль»).
 
@@ -471,6 +472,51 @@ auth  sufficient  pam_exec.so quiet /usr/bin/python3 /opt/botyaradm/pam_nopasswd
 botyaradm --doctor        # строки pam_passwordless_hook и pam_nopasswd_group
 sudo ./greetd-install.sh  # повторный запуск идемпотентен: строка обновится
 ```
+
+#### 👥 Группа `botyaradm-nopasswd`: кто в ней и как ей управлять
+
+`pam_nopasswd.py` не доверяет одному только файлу настроек — он смотрит ещё
+и на членство в группе. Поэтому «пускать без пароля» — это **два условия
+сразу**: настройка выключена **и** пользователь в группе.
+
+| Что | Как |
+| --- | --- |
+| Кто попадает автоматически | установщик добавляет всех обычных пользователей (`uid` в диапазоне 1000–59999 и настоящий shell — не `nologin`/`false`) |
+| Добавить вручную | `sudo usermod -aG botyaradm-nopasswd имя` — начнёт действовать со следующего входа (в уже открытой сессии — `newgrp botyaradm-nopasswd`) |
+| Убрать из группы | `sudo gpasswd -d имя botyaradm-nopasswd` — этот пользователь снова будет вводить пароль в дисплей-менеджере |
+| Кто не попадает никогда | `root` (проверяется жёстко, даже если добавить руками) и системные учётки без настоящего shell |
+| На что не влияет | SSH, `sudo`, `su`, `login` — хук срабатывает только для PAM-сервиса `greetd` |
+| Проверить состав | `getent group botyaradm-nopasswd` или `botyaradm --doctor` (строка `pam_nopasswd_group`) |
+| Посмотреть всех «беспарольных» | `botyaradm --doctor` + настройка «Запрашивать пароль при входе» = Нет |
+| Полностью отключить | включить настройку «Запрашивать пароль при входе» — и тогда пароль спрашивается у всех, даже у членов группы |
+| Убрать группу совсем | отключить настройку **и** `sudo gpasswd -d имя botyaradm-nopasswd` (или удалить группу: `sudo groupdel botyaradm-nopasswd`) |
+
+Что важно понимать:
+
+* **Группа сама по себе пароль не отключает.** Пока настройка
+  «Запрашивать пароль при входе» включена, пароль спрашивается у всех, кто бы
+  в какой группе ни был. Группа лишь разрешает вход без пароля, когда
+  настройка выключена.
+* **Выключенная настройка тоже ничего не отключает сама по себе.** Если
+  пользователя нет в группе (например, он создан после установки), пароль у
+  него всё равно спросят. Лечится одной командой `usermod -aG`.
+* **Новый пользователь после установки** в группу автоматически не попадёт:
+  либо `sudo greetd-install.sh` заново (он добавит всех подходящих),
+  либо `sudo usermod -aG botyaradm-nopasswd имя`.
+* **Почему группа, а не «просто настройка».** `/var/lib/botyaradm/settings.json`
+  общий и доступен на запись обычным пользователям (так устроена единая
+  конфигурация для greetd и для запуска из TTY). Без группы любой локальный
+  пользователь мог бы выключить пароль и войти в дисплей-менеджере `root`-ом.
+  Членство в группе меняет только `root`, а `root` в неё не добавляется —
+  поэтому дыры нет.
+* **Если группа пустая** (или её вообще нет), без пароля не войти **никому** —
+  даже при выключенной настройке: `pam_nopasswd.py` не найдёт пользователя в
+  группе и вернёт «спросить пароль». `botyaradm --doctor` в этом случае
+  покажет предупреждение `botyaradm-nopasswd: empty (nobody can log in without
+  a password)`. Ситуация типична после `groupdel`/ручной правки `/etc/group`.
+* **Если настройка включена, а входа без пароля хочется всё равно** — так
+  нельзя: `pam_nopasswd.py` в этом случае возвращает «спросить пароль».
+  Это сознательно: одна настройка — одно поведение.
 
 ### 2. `Esc` на экране пароля возвращает туда же, а не в TTY
 
@@ -547,13 +593,15 @@ sudo usermod -U логин  # если учётная запись заблок�
 
 | Что в имени | Значение | Примеры |
 | --- | --- | --- |
-| `ter-v16n` | «сырой» шрифт из upstream-сборки: `ter-<набор><высота><стиль>` | `ter-v16n`, `ter-v24b`, `ter-v32n` |
+| `ter-v16b` | «сырой» шрифт из upstream-сборки: `ter-<набор><высота><стиль>` | `ter-v16b`, `ter-v24b`, `ter-v32n` |
 | `n` / `b` / `v` | normal / bold / «VGA-bold» (только 14 и 16 px) | `ter-v16n` → `ter-v16b` |
 | Высота после буквы | высота глифа в пикселях: 12, 14, 16, 18, 20, 22, 24, 28, 32 | `16` для Full HD, `24`–`32` для HiDPI |
-| Буква набора | `v` — «всё в одном» (≈110 кодировок + кириллица), остальные — узкие наборы (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). Для нас нужна именно **`v`** | `ter-v16n` |
+| Буква набора | `v` — «всё в одном» (≈110 кодировок + кириллица), остальные — узкие наборы (`c` cp1251, `k` KOI8-R, `u` KOI8-U…). Для нас нужна именно **`v`** | `ter-v16b` |
 | `CyrSlav-Terminus16.psf.gz` | вариант **Debian/Ubuntu** (собирается пакетом `console-setup`), кодировка `CyrSlav` | `CyrSlav-Terminus16.psf.gz` |
 
-> 💡 Ширина глифа у Terminus — 8 px (у 16-пиксельных: 8×16), поэтому «высота» в имени = `FONTSIZE` в консольных настройках. Если строки на экране «не влезают», берите шрифт поменьше: `ter-v14n` вместо `ter-v16n`.
+> 💡 Ширина глифа у Terminus — 8 px (у 16-пиксельных: 8×16), поэтому «высота» в имени = `FONTSIZE` в консольных настройках. Если строки на экране «не влезают», берите шрифт поменьше: `ter-v14b` вместо `ter-v16b`.
+>
+> ✍️ В примерах ниже используется вариант **`b` (bold)** — штрихи жирнее, и в консоли текст читается заметно легче, особенно на светлом фоне и на недорогих мониторах. Если наоборот хочется тонких штрихов — берите тот же размер с буквой `n` (`ter-v16n`), всё остальное в командах не меняется.
 
 ---
 
@@ -561,11 +609,11 @@ sudo usermod -U логин  # если учётная запись заблок�
 
 | Дистрибутив | Каталог шрифтов | Пример файла |
 | --- | --- | --- |
-| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
-| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
-| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **Arch / Manjaro / EndeavourOS / CachyOS / Garuda / Void / Artix** | `/usr/share/kbd/consolefonts` | `ter-v16b.psfu.gz` |
+| **Fedora / RHEL / Rocky / AlmaLinux** | `/usr/lib/kbd/consolefonts` | `ter-v16b.psfu.gz` |
+| **openSUSE (Tumbleweed / Leap)** | `/usr/share/kbd/consolefonts` | `ter-v16b.psfu.gz` |
 | **Debian / Ubuntu / Mint / Pop!_OS / Alpine / Gentoo** | `/usr/share/consolefonts` | `CyrSlav-Terminus16.psf.gz` |
-| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16n.psfu.gz` |
+| **ALT Linux** | `/lib/kbd/consolefonts` | `ter-v16b.psfu.gz` |
 
 Универсальный поиск, если каталог не совпал:
 
@@ -590,7 +638,7 @@ find /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts /usr/share/consolefon
 | **Alpine Linux** | `sudo apk add font-terminus kbd` |
 | **Gentoo** | `sudo emerge media-fonts/terminus-font sys-apps/kbd` |
 | **ALT Linux** | `sudo apt-get update && sudo apt-get install fonts-console-terminus kbd` |
-| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16n";` (см. ниже) |
+| **NixOS** | `console.packages = [ pkgs.terminus_font ];` + `console.font = "ter-v16b";` (см. ниже) |
 | **Сборка из исходников** | см. блок ниже ⬇️ |
 
 <details>
@@ -626,7 +674,7 @@ showconsolefont            # таблица глифов текущего шри
 
 ```bash
 # временно (до перезагрузки / до возврата к дефолту)
-sudo setfont ter-v16n                  # Arch, Fedora, Void, ALT, openSUSE...
+sudo setfont ter-v16b                  # Arch, Fedora, Void, ALT, openSUSE...
 sudo setfont CyrSlav-Terminus16.psf.gz # Debian / Ubuntu / Alpine / Gentoo
 
 # для HiDPI (4K) — крупнее
@@ -642,7 +690,7 @@ sudo setfont
 showconsolefont
 ```
 
-Пара примеров, как это выглядит в RU-локали после `setfont ter-v16n`:
+Пара примеров, как это выглядит в RU-локали после `setfont ter-v16b`:
 
 ```text
 ╭──────────────────────────── botyaradm ────────────────────────────╮
@@ -664,15 +712,15 @@ showconsolefont
 ```ini
 # /etc/vconsole.conf
 KEYMAP=ru
-FONT=ter-v16n
+FONT=ter-v16b
 # FONT_MAP=                 # таблица трансляции для legacy 8-битных кодировок — обычно не нужна
 # FONT_UNIMAP=              # своя Unicode-таблица, если внутри шрифта её нет
 ```
 
 🔹 **Как указывать `FONT`:**
 
-- **короткое имя** (`ter-v16n`) — `setfont` сам ищет файл в каталоге шрифтов дистрибутива (см. таблицу п. 2);
-- **полный путь** (`/usr/share/kbd/consolefonts/ter-v16n.psfu.gz`) — надёжнее всего и **обязателен**, если шрифт лежит вне стандартного каталога или дистрибутив его не находит.
+- **короткое имя** (`ter-v16b`) — `setfont` сам ищет файл в каталоге шрифтов дистрибутива (см. таблицу п. 2);
+- **полный путь** (`/usr/share/kbd/consolefonts/ter-v16b.psfu.gz`) — надёжнее всего и **обязателен**, если шрифт лежит вне стандартного каталога или дистрибутив его не находит.
 
 🔹 **Если в пароле есть латинские буквы** — не включайте `KEYMAP=ru` «наглухо», иначе набирать пароль придётся вслепую. Оставьте `KEYMAP=us` (раскладку потом переключите в сессии) или добавьте переключение:
 
@@ -758,9 +806,9 @@ sudo systemctl restart systemd-vconsole-setup.service
 
 | Система | Где настраивается | Команды |
 | --- | --- | --- |
-| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n.psf.gz"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
-| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16n"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (для UTF-8: `unicode="YES"` в `/etc/rc.conf`) |
-| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16n"` (файл ищется в `/usr/share/kbd/consolefonts`), затем `sudo reboot` |
+| **OpenRC — Alpine** | `/etc/conf.d/consolefont` | `consolefont="ter-v16b.psf.gz"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` |
+| **OpenRC — Gentoo / Artix** | `/etc/conf.d/consolefont` | `consolefont="ter-v16b"`, затем `sudo rc-update add consolefont boot && sudo rc-service consolefont restart` (для UTF-8: `unicode="YES"` в `/etc/rc.conf`) |
+| **runit — Void Linux** | `/etc/rc.conf` | `FONT="ter-v16b"` (файл ищется в `/usr/share/kbd/consolefonts`), затем `sudo reboot` |
 | **NixOS** | `/etc/nixos/configuration.nix` | см. снизу ⬇️ |
 
 ```nix
@@ -768,12 +816,12 @@ sudo systemctl restart systemd-vconsole-setup.service
 {
   console = {
     earlySetup = true;                                   # шрифт с самого начала загрузки
-    font = "ter-v16n";                                   # имя из каталога terminus_font
+    font = "ter-v16b";                                   # имя из каталога terminus_font
     packages = [ pkgs.terminus_font ];                   # откуда брать .psfu.gz
     keyMap = "us";
   };
   # Если short-имя не подхватилось — укажите полный путь:
-  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16n.psf.gz";
+  # font = "${pkgs.terminus_font}/share/consolefonts/ter-v16b.psf.gz";
 }
 ```
 
@@ -788,8 +836,8 @@ systemctl status systemd-vconsole-setup   # должен быть active (exited
 
 | Разрешение экрана | Класс диагонали | Рекомендуемый шрифт | Колонок × строк (примерно) |
 | --- | --- | --- | --- |
-| 1366×768 / 1600×900 | 13–15" | `ter-v16n` | ~170×48 |
-| 1920×1080 | 21–24" | `ter-v16n` / `ter-v18n` | ~240×67 |
+| 1366×768 / 1600×900 | 13–15" | `ter-v16b` | ~170×48 |
+| 1920×1080 | 21–24" | `ter-v16b` / `ter-v18b` | ~240×67 |
 | 1920×1080 | 15" ноутбук | `ter-v24n` (или `setfont -d`) | ~160×45 |
 | 2560×1440 | 27" | `ter-v28n` | ~320×51 |
 | 3840×2160 (4K) | 27"+ | `ter-v32n` | ~480×67 |
@@ -836,11 +884,11 @@ sudo locale-gen
 | Шрифт применился, но после перезагрузки снова старый | настройки только «на сессию» | `FONT=` в `/etc/vconsole.conf`, `consolefont` в OpenRC, `FONT=` в `/etc/rc.conf` и т. п. |
 | На Debian `vconsole.conf` «не работает» | консоль настраивает `console-setup` | настройте `/etc/default/console-setup` + `sudo setupcon` |
 | Вместо кириллицы `?????` / ромбики | консоль не в UTF-8 **или** в шрифте нет Unicode-таблицы | `sudo kbd_mode -u`; берите `ter-v*.psfu.gz` (upstream) или `CODESET="CyrSlav"/"Uni*"` (Debian) |
-| Кириллица есть, но рамки `╭─╮` превратились в `+ - |` | выбран 8-битный набор шрифта (`ter-c*`, `ter-k*`) | берите набор **`v`** (`ter-v16n`): в нём есть псевдографика U+2500… |
+| Кириллица есть, но рамки `╭─╮` превратились в `+ - |` | выбран 8-битный набор шрифта (`ter-c*`, `ter-k*`) | берите набор **`v`** (`ter-v16b`): в нём есть псевдографика U+2500… |
 | В логотипе/приветствии «мусор» из байтов | локаль не UTF-8 | `LANG=ru_RU.UTF-8`, `locale-gen`, `localectl set-locale` |
 | Шрифт есть, но слишком мелкий | разрешение экрана высокое | `setfont -d` или `ter-v24n`…`ter-v32n` |
 | После `localectl set-keymap` пропал `FONT` | `localectl` перезаписал `vconsole.conf` | верните строку `FONT=` (или задайте шрифт через `localectl` + `mkinitcpio`) |
-| Половина строк обрезается | слишком крупный шрифт для этого разрешения | уменьшите размер (`ter-v14n`) или отключите ASCII-логотип в настройках |
+| Половина строк обрезается | слишком крупный шрифт для этого разрешения | уменьшите размер (`ter-v14b`) или отключите ASCII-логотип в настройках |
 
 ---
 

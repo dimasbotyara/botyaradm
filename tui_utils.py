@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ascii_art import ASCII_PRESETS
+from detector import get_session_type
 from i18n import get_language
 
 ASCII_LOGO = list(ASCII_PRESETS["classic"])
@@ -470,3 +471,21 @@ def format_sep_line(box_w: int, style: BorderStyle) -> str:
     return (style.sep * max(0, box_w))[:box_w]
 
 
+
+
+def session_type_badge(exec_cmd: str) -> tuple[str, str]:
+    """
+    Бейдж типа сессии и ключ стиля для него: "[X11]" / "[Wayland]" / "[TTY]".
+
+    Используется и в главном меню, и в настройках («Скрыть DE/WM»), чтобы
+    одинаковые сессии выглядели одинаково во всех экранах.
+    """
+    try:
+        session_type = get_session_type(exec_cmd)
+    except Exception:
+        return "[X11]", "tag_x11"
+    if session_type == "wayland":
+        return "[Wayland]", "tag_wayland"
+    if session_type == "tty":
+        return "[TTY]", "tag_tty"
+    return "[X11]", "tag_x11"

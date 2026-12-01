@@ -86,6 +86,7 @@ from tui_utils import (
     get_border_style_name,
     get_border_styles,
     safe_addstr,
+    session_type_badge,
     truncate,
 )
 from updater import is_git_repo, run_git_update
@@ -490,21 +491,30 @@ def _hidden_sessions_screen(
                     pointer = format_pointer(pointer_style, is_sel)
                     box_mark = "[x] " if is_hidden else "[ ] "
                     status_tag = tr("status_hidden") if is_hidden else tr("status_visible")
-                    avail_name = max(8, inner_w - len(pointer) - len(box_mark) - len(status_tag) - 2)
+                    badge_text, badge_style = session_type_badge(cmd)
+                    right_meta = f"{badge_text} {status_tag}"
+                    avail_name = max(8, inner_w - len(pointer) - len(box_mark) - len(right_meta) - 2)
                     left_part = f"{pointer}{box_mark}{truncate(shown_name, avail_name)}"
-                    gap = max(1, inner_w - len(left_part) - len(status_tag) - 1)
+                    gap = max(1, inner_w - len(left_part) - len(right_meta) - 1)
 
                     if show_borders:
                         safe_addstr(stdscr, y, left, bstyle.v_left, attrs["border"])
                     if is_sel:
-                        row = (left_part + (" " * gap) + status_tag + " ")[:inner_w]
+                        row = (left_part + (" " * gap) + right_meta + " ")[:inner_w]
                         safe_addstr(stdscr, y, left + 1, row.ljust(inner_w), attrs["selected"])
                     else:
                         row_attr = attrs["dim"] if is_hidden else attrs["unselected"]
                         tag_attr = attrs["error"] if is_hidden else attrs["accent"]
                         safe_addstr(stdscr, y, left + 1, left_part, row_attr)
                         safe_addstr(stdscr, y, left + 1 + len(left_part), " " * gap, row_attr)
-                        safe_addstr(stdscr, y, left + 1 + len(left_part) + gap, status_tag, tag_attr)
+                        meta_x = left + 1 + len(left_part) + gap
+                        # Бейдж типа сессии — приглушённым цветом, статус — как раньше.
+                        safe_addstr(
+                            stdscr, y, meta_x, badge_text, attrs.get(badge_style, attrs["dim"])
+                        )
+                        safe_addstr(
+                            stdscr, y, meta_x + len(badge_text) + 1, status_tag, tag_attr
+                        )
                         safe_addstr(stdscr, y, left + box_w - 2, " ", row_attr)
                     if show_borders:
                         safe_addstr(stdscr, y, left + box_w - 1, bstyle.v_right, attrs["border"])

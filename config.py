@@ -61,6 +61,9 @@ BOTYARADM_DIR = _resolve_botyaradm_dir()
 # Файл истории запусков
 HISTORY_FILE = BOTYARADM_DIR / "history.json"
 
+# Файл истории выбора пользователей (для сортировки: последние — сверху)
+USER_HISTORY_FILE = BOTYARADM_DIR / "users.json"
+
 # Файл пользовательских настроек (setup wizard)
 SETTINGS_FILE = BOTYARADM_DIR / "settings.json"
 
