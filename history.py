@@ -82,7 +82,12 @@ def get_last_used() -> str | None:
     best_time = 0.0
 
     for cmd, info in data.items():
-        t = info.get("last_used", 0)
+        if not isinstance(info, dict):
+            continue
+        try:
+            t = float(info.get("last_used", 0))
+        except (TypeError, ValueError):
+            continue
         if t > best_time:
             best_time = t
             best_cmd = cmd
@@ -108,8 +113,16 @@ def sort_sessions(
         """Сортируем по last_used (убывание), потом по count (убывание)."""
         _name, cmd = item
         info = data.get(cmd, {})
-        last = info.get("last_used", 0)
-        count = info.get("count", 0)
+        if not isinstance(info, dict):
+            info = {}
+        try:
+            last = float(info.get("last_used", 0))
+        except (TypeError, ValueError):
+            last = 0.0
+        try:
+            count = int(info.get("count", 0))
+        except (TypeError, ValueError):
+            count = 0
         # Отрицательные значения потому что sort по возрастанию,
         # а нам нужно убывание
         return (-last, -count)
